@@ -8,10 +8,13 @@ import type { Llm } from './notes/enhance'
 /**
  * Fork addition: Claude Code as a notes model, for the requests that ask for it with "/claude" (shared/claude.ts):
  * from the window, or from an AI app or the iPhone, which reach the same Ask and Regenerate.
- * Runs `claude -p` with no MCP servers, no settings and no saved session: a prompt in, the answer streamed out. An Ask
- * answer keeps Claude Code's own system prompt and may search the web; other work (notes, notes edits, the brain's
- * learning) gets no tools and a short system prompt of its own. Uses whatever account the claude CLI is logged in with. The prompt goes to Anthropic: this is the one
- * place Yogurt's text leaves the Mac.
+ * Runs `claude -p` with no saved session: a prompt in, the answer streamed out, on whatever account the claude CLI is
+ * logged in with. The prompt goes to Anthropic: this is the one place Yogurt's text leaves the Mac.
+ * - An Ask answer keeps Claude Code's own system prompt and the person's own Claude Code settings (that is how their
+ *   claude.ai connectors load), and may search the web and read their Slack. Only the tools listed below run: every
+ *   other one is refused (--permission-mode dontAsk), whatever their settings allow, so Slack is read and never written.
+ * - Other work (notes, notes edits, the brain's learning) gets no settings, no MCP servers, no tools and a short system
+ *   prompt of its own.
  *
  * YOGURT_CLAUDE_BIN: the claude program, when it isn't found on its own. YOGURT_CLAUDE_MODEL: a model for it (the
  * CLI's own default otherwise).
@@ -36,6 +39,7 @@ const SYSTEM = [
 const CONTEXT = [
   'You are answering inside Yogurt, the person\'s meeting notes app. Each message carries their meeting transcripts and notes as context, with what to do.',
   'Reply with only what was asked for: no preamble or closing remarks. Yogurt shows Markdown.',
+  'You can search and read their Slack (read only: you never post). Search everything they can see (public and private channels, group messages and direct messages), not only public channels. When a question is about what people said, decided or are working on, cross-check: look for it in Slack too, weigh it against the meeting and what you know from their earlier meetings, and say where they agree, where they differ, and what changed since. Name where each part comes from (the meeting, or #channel or the person and the date).',
   DIAGRAMS,
 ].join('\n')
 
@@ -46,13 +50,13 @@ const CONTEXT = [
  */
 export const OPEN_UP: Array<[string, string]> = [
   // askAbout.ts, in both Ask prompts
-  ["You can't join calls, browse the web or change settings.", "You can't join calls or change settings, but you can search the web."],
+  ["You can't join calls, browse the web or change settings.", "You can't join calls, post anywhere or change settings, but you can search the web and read their Slack."],
   ['- Use only what was said in the meeting and what is in the notes. If the answer is not there, say so in a sentence. Never make anything up.',
-    '- Start from what was said in the meeting and what is in the notes. When the question goes beyond them, use your own knowledge and search the web, and say plainly which parts are not from the meeting. Never make anything up.'],
+    '- Start from what was said in the meeting and what is in the notes. When the question goes beyond them, look in their Slack, use your own knowledge and search the web, and say plainly which parts are not from the meeting. Never make anything up.'],
   ['- Use only what is in these parts of their meetings. Never make anything up.',
-    '- Start from these parts of their meetings. When the question goes beyond them, use your own knowledge and search the web, and say plainly which parts are not from their meetings (no [n] numbers on those). Never make anything up.'],
+    '- Start from these parts of their meetings. When the question goes beyond them, look in their Slack, use your own knowledge and search the web, and say plainly which parts are not from their meetings (no [n] numbers on those). Never make anything up.'],
   ["- Say their notes don't hold the answer (in a sentence, with no numbers) only when nothing in them is about the question.",
-    '- When nothing in their meetings is about the question, say so in a sentence, then answer it anyway from your own knowledge or the web.'],
+    '- When nothing in their meetings is about the question, say so in a sentence, then answer it anyway from their Slack, your own knowledge or the web.'],
   ['- Be brief and direct: a sentence or two, or short "- " bullets for a list. **Bold** only the key facts. No headings, no introduction, no closing line.',
     '- Be direct, and as thorough as the question needs. **Bold** the key facts. No introduction, no closing line.'],
 ]
@@ -60,6 +64,14 @@ export const openUp = (prompt: string): string => OPEN_UP.reduce((p, [strict, op
 
 /** the web tools an Ask answer may use: approved up front, as nobody is there to approve them */
 const WEB = 'WebSearch,WebFetch'
+/**
+ * The claude.ai Slack connector's reading tools, the only ones of its that may run: searching and reading messages,
+ * channels, threads, people, canvases, files and lists. Posting, scheduling, reacting, uploading and editing are not
+ * here, so they are refused. A person without the connector simply has none of these.
+ */
+export const SLACK_READ = ['search_public_and_private', 'search_public', 'search_channels', 'search_users', 'read_channel', 'read_thread',
+  'read_user_profile', 'list_user_channels', 'list_channel_members', 'read_canvas', 'read_file', 'read_list', 'read_list_comments', 'get_reactions']
+  .map((t) => `mcp__claude_ai_Slack__slack_${t}`)
 /**
  * A web answer's turns are held back this far before they show: a turn that turns out to call a tool ("Let me search
  * for that.") is dropped, so only the answer itself streams. One that says more than this before its tool call has
@@ -108,7 +120,10 @@ async function claudeChat(prompt: string, onToken: (text: string) => void, signa
   if (!bin) throw new Error('Claude Code (the claude command) was not found. Install it, or set YOGURT_CLAUDE_BIN.')
   if (signal?.aborted) return ''
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-    ...(web ? ['--tools', WEB, '--allowedTools', WEB] : ['--tools', '']), '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '',
+    // an Ask answer: their settings (for the connectors), but only these tools; other work: nothing at all
+    ...(web ? ['--permission-mode', 'dontAsk', '--tools', WEB, '--allowedTools', [WEB, ...SLACK_READ].join(',')]
+      : ['--tools', '', '--strict-mcp-config', '--setting-sources', '']),
+    '--no-session-persistence', '--disable-slash-commands',
     ...(web ? ['--append-system-prompt', CONTEXT] : ['--system-prompt', SYSTEM]), ...(process.env.YOGURT_CLAUDE_MODEL ? ['--model', process.env.YOGURT_CLAUDE_MODEL] : [])]
   // Electron's own variables would make a node-based CLI behave like Electron
   const env = { ...process.env }

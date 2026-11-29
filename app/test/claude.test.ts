@@ -52,11 +52,19 @@ describe('claudeLlm', () => {
     expect(web).toContain('--append-system-prompt')
     expect(web).not.toContain('--system-prompt')
     expect(web[web.indexOf('--tools') + 1]).toBe('WebSearch,WebFetch')
-    expect(web[web.indexOf('--allowedTools') + 1]).toBe('WebSearch,WebFetch')
+    // their settings load (for the claude.ai connectors), but only the listed tools run: never one that writes to Slack
+    expect(web[web.indexOf('--permission-mode') + 1]).toBe('dontAsk')
+    expect(web).not.toContain('--setting-sources')
+    const allowed = web[web.indexOf('--allowedTools') + 1].split(',')
+    expect(allowed).toEqual(expect.arrayContaining(['WebSearch', 'WebFetch', 'mcp__claude_ai_Slack__slack_search_public_and_private', 'mcp__claude_ai_Slack__slack_read_thread']))
+    expect(allowed.filter((t) => /send|schedule|create|update|add_|upload|reaction$/.test(t) && !/get_reactions/.test(t))).toEqual([])
     await claudeLlm().chat('q', () => {})
     const plain = readFileSync(join(dir, 'args.txt'), 'utf8').split('\n')
     expect(plain[plain.indexOf('--tools') + 1]).toBe('')
     expect(plain).not.toContain('--allowedTools')
+    // and none of their settings or MCP servers
+    expect(plain[plain.indexOf('--setting-sources') + 1]).toBe('')
+    expect(plain).toContain('--strict-mcp-config')
     // other work keeps its own short system prompt, not Claude Code's
     expect(plain).toContain('--system-prompt')
     expect(plain).not.toContain('--append-system-prompt')
