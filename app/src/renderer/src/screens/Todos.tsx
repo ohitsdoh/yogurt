@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useLive } from '../useLive'
 import { TODO_MAX, type Todo } from '../../../shared/todos'
 import { t } from '../../../shared/i18n'
 import { Checkbox } from '../components/Checkbox'
@@ -19,17 +20,13 @@ const openCount = (todos: Todo[]) => todos.filter(x => !x.doneAt).length
 
 /** a folder's to-dos (or every one), kept current (undefined while loading), and checking one off, shown at once */
 function useTodos(folderId?: string) {
-  const [todos, setTodos] = useState<Todo[]>()
-  useEffect(() => {
-    let seq = 0
-    const load = () => { const current = ++seq; void window.yogurt.todos.list(folderId).then(list => { if (current === seq) setTodos(list) }, () => {}) }
-    load()
-    const offs = [window.yogurt.todos.onChange(load), window.yogurt.folders.onChange(load), window.yogurt.meetings.onChange(load)]
-    return () => { seq++; offs.forEach(off => off()) }
-  }, [folderId])
-  // checked at once; the list settles when main says it changed
+  // checked at once: shown over the list until main's next read says what holds
+  const [pending, setPending] = useState<Record<number, number | null>>({})
+  const live = useLive(() => window.yogurt.todos.list(folderId), () => [window.yogurt.todos.onChange, window.yogurt.folders.onChange, window.yogurt.meetings.onChange],
+    [folderId], () => setPending({}))
+  const todos = live?.map(x => x.id in pending ? { ...x, doneAt: pending[x.id] } : x)
   const toggle = (todo: Todo, on: boolean) => {
-    setTodos(list => list?.map(x => x.id === todo.id ? { ...x, doneAt: on ? Date.now() : null } : x))
+    setPending(p => ({ ...p, [todo.id]: on ? Date.now() : null }))
     void window.yogurt.todos.setDone(todo.id, on).then(ok => { if (!ok) fail() }, fail)
   }
   return { todos, toggle }
