@@ -15,6 +15,7 @@ import { toasts } from '../components/TrashToast'
 import { StartRecording } from '../components/StartRecording'
 import { FolderDocs } from './Docs'
 import { FolderOverview } from './FolderOverview'
+import { FolderTodos } from './Todos'
 import { SuggestedMeetings } from '../components/SuggestedFolders'
 
 /** A folder's page: its name (click to rename), its notes (fork: screens/Docs.tsx) and its meetings, newest first, as on Meetings */
@@ -54,6 +55,7 @@ export function Folder({ folder, open, go, onUploaded }: { folder: FolderRow; op
       {picker && <AddMeetingsDialog folder={folder} onDone={closePicker} />}
       {appearance && <FolderAppearanceDialog folder={folder} onDone={() => setAppearance(false)} />}
       <FolderOverview folderId={folder.id} go={go} />
+      <FolderTodos folderId={folder.id} go={go} />
       <FolderDocs folderId={folder.id} go={go} />
       <SuggestedMeetings folderId={folder.id} open={open} />
       {past.failed && !!past.cards?.length && <InlineError testId="meetings-read-error" retry={past.retry} />}

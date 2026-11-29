@@ -34,7 +34,7 @@ export function FolderOverview({ folderId, go }: { folderId: string; go: (route:
     </div>
     {view.decisions.length > 0 && <FactList title="Decisions" testId="folder-overview-decisions" facts={view.decisions} replaced={view.replaced} isNew={isNew} go={go}
       more={<button type="button" className="text-action folder-overview-more" data-testid="folder-overview-log" onClick={() => go(`/decisions/${folderId}`)}>Decision log</button>} />}
-    {view.commitments.length > 0 && <FactList title="Open" testId="folder-overview-commitments" facts={view.commitments} isNew={isNew} go={go} />}
+    {view.commitments.length > 0 && <FactList title="Waiting on others" testId="folder-overview-commitments" facts={view.commitments} isNew={isNew} go={go} />}
     {view.timeline.length > 0 && <Timeline items={view.timeline} go={go} />}
   </section>
 }

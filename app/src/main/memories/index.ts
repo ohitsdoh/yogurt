@@ -13,6 +13,7 @@ import { docTitle } from '../../shared/docs'
 import { MemoryStore } from './store'
 import { decisionLog, folderFacts, folderIdeas, folderRecallText, folderSummaryPrompt, namedFolders, overviewOf, tidySummary, type Places } from './overview'
 import type { DecisionEntry, FolderIdea, FolderOverview } from '../../shared/overview'
+import { isMine, selfNames } from '../../shared/todos'
 import { memoryCommand, conversationPrompt, meetingPrompt, notePrompt, parseLearned, recallText, type Learned } from './prompts'
 
 /**
@@ -325,8 +326,9 @@ export function hookMemories(d: Deps) {
       const meetings = d.store.folderMeetingIds(folderId).slice(0, TIMELINE).flatMap((id) => { const m = d.store.meeting(id); return m ? [{ id, title: m.title, at: m.startedAt }] : [] })
       const notes = d.docs.list(folderId).map((n) => ({ id: n.id, title: docTitle(n), at: n.updatedAt }))
       const seenAt = memories.seenAt(folderId)
+      const names = selfNames([d.me()])
       return overviewOf({ folderId, facts, summary: s ? { text: s.text, at: s.at } : null, writing: queued.has(`folder-summary:${folderId}`), meetings, notes,
-        seenAt, fresh: seenAt == null ? 0 : freshSince([folder], new Map([[folderId, seenAt]]), facts)[folderId] ?? 0 })
+        seenAt, fresh: seenAt == null ? 0 : freshSince([folder], new Map([[folderId, seenAt]]), facts)[folderId] ?? 0, mine: (subject) => isMine(subject, names) })
     },
     /** fork: projects that keep coming up in meetings with no folder for them yet (overview.ts) */
     folderIdeas(): FolderIdea[] {

@@ -112,7 +112,9 @@ export function tidySummary(answer: string): string {
 
 /** a folder's overview, from its facts and what it holds */
 export function overviewOf(o: { folderId: string; facts: Fact[]; summary: { text: string; at: number } | null; writing: boolean; seenAt?: number | null; fresh?: number;
-  meetings: Array<{ id: string; title: string; at: number }>; notes: Array<{ id: string; title: string; at: number }> }): FolderOverview {
+  meetings: Array<{ id: string; title: string; at: number }>; notes: Array<{ id: string; title: string; at: number }>
+  /** fork: whether a subject is the person themself; their own commitments are their to-dos (todos/), so the overview keeps what others owe */
+  mine?: (subject: string) => boolean }): FolderOverview {
   const newest = [...o.facts].sort((a, b) => factDate(b) - factDate(a))
   const decisions = newest.filter((f) => f.kind === 'decision')
   // what each decision that holds now replaced, back along the chain
@@ -134,5 +136,5 @@ export function overviewOf(o: { folderId: string; facts: Fact[]; summary: { text
     ...decisions.map((f) => ({ type: 'decision' as const, id: String(f.id), title: f.text, at: factDate(f) })),
   ].sort((a, b) => b.at - a.at).slice(0, 12)
   return { folderId: o.folderId, summary: o.summary, writing: o.writing, facts: o.facts.length, seenAt: o.seenAt ?? null, fresh: o.fresh ?? 0, decisions: decisions.filter((f) => !f.supersededBy), replaced,
-    commitments: newest.filter((f) => f.kind === 'commitment' && !f.supersededBy), timeline }
+    commitments: newest.filter((f) => f.kind === 'commitment' && !f.supersededBy && !(o.mine && (!f.subject.trim() || o.mine(f.subject)))), timeline }
 }

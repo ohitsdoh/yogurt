@@ -141,3 +141,19 @@
 .decisions-filters select { height:32px;padding-inline:8px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font-size:13px; }
 .decisions-replaced { display:flex;align-items:center;gap:6px;margin-inline-start:auto;font-size:13px;color:var(--muted); }
 .memories-fact[data-replaced] { opacity:.7; }
+
+/* Fork addition: the person's to-dos (screens/Todos.tsx), on a folder's page and on /todos */
+.todo-count { font-weight:500; }
+.todo-add { display:flex;align-items:center;gap:8px;margin:2px 0 4px;padding:0 8px;height:34px;border-radius:8px;color:var(--muted); }
+.todo-add:focus-within { background:var(--card); }
+.todo-add input { flex:1;min-width:0;background:transparent;border:0;outline:none;color:var(--ink);font-size:14px; }
+.todo-list { display:flex;flex-direction:column; }
+.todo-row { display:flex;align-items:flex-start;gap:10px;padding:6px 8px;border-radius:8px; }
+.todo-row:hover { background:var(--card); }
+.todo-row .ui-checkbox { margin-top:3px; }
+.todo-body { flex:1;min-width:0;display:flex;flex-direction:column; }
+.todo-text { text-align:start;font-size:14px;line-height:1.45;color:var(--ink); }
+.todo-row[data-done] .todo-text { color:var(--muted);text-decoration:line-through; }
+.todo-input { width:100%;font-size:14px;line-height:1.45;background:transparent;border:0;border-bottom:1px solid var(--accent);outline:none;color:var(--ink); }
+.todo-from { font-size:12px;color:var(--muted); }
+.todo-done-toggle { margin:6px 8px 2px;font-size:12px; }

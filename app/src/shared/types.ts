@@ -247,6 +247,17 @@ export type YogurtApi = {
     onChange(cb: (v: ChatView) => void): () => void
   }
   /** questions across every meeting, in saved conversations (the Chat page) */
+  /** fork: the person's to-dos, from each summary's next steps or added by hand (main/todos/) */
+  todos: {
+    /** a folder's to-dos (added there, or from its meetings), or every one; open first */
+    list(folderId?: string): Promise<import('./todos').Todo[]>
+    add(text: string, folderId?: string): Promise<import('./todos').Todo | undefined>
+    setDone(id: number, done: boolean): Promise<boolean>
+    edit(id: number, text: string): Promise<boolean>
+    remove(id: number): Promise<boolean>
+    restore(id: number): Promise<boolean>
+    onChange(cb: () => void): () => void
+  }
   /** fork: notes, files written in folders (main/docs/) */
   docs: {
     /** the notes in a folder, or every note */

@@ -72,6 +72,9 @@ import { hookMemories } from './memories'
 import { hookMemoriesIpc } from './memories/ipc'
 import { DocStore } from './docs/store'
 import { hookDocsIpc } from './docs/ipc'
+import { TodoStore } from './todos/store'
+import { hookTodos } from './todos'
+import { hookTodosIpc } from './todos/ipc'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
 import { setJargon, setOwnerName } from './vocab'
@@ -812,6 +815,12 @@ app.whenReady().then(() => {
   const memories = hookMemories({ store, library, docs, foldersChanged: () => foldersChanged(), queue, model, embedder, me, changed: () => win?.webContents.send('memories:changed') })
   memories.start()
   hookMemoriesIpc(ipcMain, memories)
+  // fork: the person's to-dos, from each summary's next steps (todos/), and their calls
+  const todoStore = new TodoStore(store.db)
+  const todosChanged = () => win?.webContents.send('todos:changed')
+  const todos = hookTodos({ todos: todoStore, meeting: id => store.meeting(id), enhanced: id => store.notes(id).enhanced, names: () => [me(), macName()], changed: todosChanged })
+  todos.start()
+  hookTodosIpc(ipcMain, { todos: todoStore, changed: todosChanged })
   indexerRef = indexer
   setup.onEmbedModel(() => void indexer.schedule())
   onMeetingStart(() => queue.recordingChanged())
@@ -831,13 +840,14 @@ app.whenReady().then(() => {
     ...(automatic ? { keep: endedAt => keepsRecording(loadSettings(settingsFile), endedAt) } : {}),
   })
   const notes = hookNotes({
-    summarized: id => { folderSuggestions.schedule(id); void removeRecording(id, true) },
+    summarized: id => { folderSuggestions.schedule(id); todos.summarized(id); void removeRecording(id, true) },
     // Windows and Linux: a note waiting while the model loads says so (a Mac shows what it always did)
     showLoading: platform !== 'darwin',
     summaryLanguage: () => summaryLanguageSetting(loadSettings(settingsFile)),
     store, queue, model, language: meetingLanguage, onStop: onMeetingStopSaved, named: (id) => callNames.finished(id), earlier: (id) => readAhead.parts(id), me,
     transcribed: async (id) => { await recordingFinished(id); await transcriptFinished(id) },
-    send: (v) => win?.webContents.send('notes:changed', v),
+    // fork: a summary saved by hand may change the person's next steps (todos/)
+    send: (v) => { win?.webContents.send('notes:changed', v); if (v.status === 'done' && v.enhanced) todos.edited(v.meetingId) },
     // the notes are written: the meeting goes into the library for chat across meetings
     changed: () => { win?.webContents.send('meetings:changed'); void indexer.schedule() },
   })
@@ -1038,7 +1048,7 @@ app.whenReady().then(() => {
       settings: () => preferences.read(),
       changed: (what) => { if (what === 'folders') foldersChanged(); else win?.webContents.send('meetings:changed') },
       // a meeting from another notes app: on home, in the library for Ask, and offered a folder like any other
-      imported: (id) => { win?.webContents.send('meetings:changed'); void indexer.schedule(); folderSuggestions.schedule(id) },
+      imported: (id) => { win?.webContents.send('meetings:changed'); void indexer.schedule(); folderSuggestions.schedule(id); todos.edited(id) },
       rename: (id, title) => !!renameMeeting(id, title),
       setAttendees: (id, people) => setPeople(id, people),
       linkEvent: (id, eventId, day) => linkMeetingEvent(id, eventId, day).catch(() => false),

@@ -173,6 +173,16 @@ const api: YogurtApi = {
       return () => { ipcRenderer.removeListener('chat:changed', on) }
     },
   },
+  // fork: the person's to-dos (main/todos/ipc.ts)
+  todos: {
+    list: (folderId) => ipcRenderer.invoke('todos:list', folderId),
+    add: (text, folderId) => ipcRenderer.invoke('todos:add', text, folderId),
+    setDone: (id, done) => ipcRenderer.invoke('todos:done', id, done),
+    edit: (id, text) => ipcRenderer.invoke('todos:edit', id, text),
+    remove: (id) => ipcRenderer.invoke('todos:delete', id),
+    restore: (id) => ipcRenderer.invoke('todos:restore', id),
+    onChange: (cb) => { const on = () => cb(); ipcRenderer.on('todos:changed', on); return () => { ipcRenderer.removeListener('todos:changed', on) } },
+  },
   // fork: notes (main/docs/ipc.ts)
   docs: {
     list: (folderId) => ipcRenderer.invoke('docs:list', folderId),

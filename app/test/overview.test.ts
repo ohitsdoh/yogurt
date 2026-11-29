@@ -100,3 +100,14 @@ describe('decision log and Ask (fork: memories/overview.ts)', () => {
     expect(text).toContain('- Two years. (Nov 21)')
   })
 })
+
+describe('waiting on others (fork: overviewOf mine)', () => {
+  it("leaves out the person's own commitments, which are their to-dos", () => {
+    const own = fact('commitment', '', 'Send redlines.', [meeting('sync', 20)])
+    const named = fact('commitment', 'Daniel Oh', 'Book the room.', [meeting('sync', 20)])
+    const theirs = fact('commitment', 'Bo Park', 'Draft the deck.', [meeting('sync', 20)])
+    const base = { folderId: acme.id, facts: [own, named, theirs], summary: null, writing: false, meetings: [], notes: [] }
+    expect(overviewOf(base).commitments).toHaveLength(3)
+    expect(overviewOf({ ...base, mine: (s: string) => s === 'Daniel Oh' }).commitments.map(f => f.text)).toEqual(['Draft the deck.'])
+  })
+})

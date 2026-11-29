@@ -18,6 +18,7 @@ import { ChatPage } from './screens/ChatPage'
 import { MemoriesPage } from './screens/MemoriesPage'
 import { DocPage, DocsPage } from './screens/Docs'
 import { DecisionsPage } from './screens/Decisions'
+import { TodosPage } from './screens/Todos'
 import { BootScreen, MacLaunch } from './components/BootScreen'
 import { bootHoldMs } from '../../shared/onboarding'
 import { Folder } from './screens/Folder'
@@ -208,6 +209,8 @@ export function App() {
     : chatId !== undefined ? <ChatPage id={chatId} go={go} openSource={openSource} />
     // fork: the Memories page (screens/MemoriesPage.tsx)
     : route === '/memories' ? <MemoriesPage go={go} />
+    // fork: the person's to-dos (screens/Todos.tsx)
+    : route === '/todos' ? <TodosPage go={go} />
     // fork: notes (screens/Docs.tsx)
     : route === '/docs' ? <DocsPage go={go} />
     : route.startsWith('/doc/') ? <DocPage key={route} id={route.slice('/doc/'.length)} go={go} />
