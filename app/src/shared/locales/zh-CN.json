@@ -634,7 +634,7 @@
   "You can get a reminder when Yogurt detects a call.": "你可以在 Yogurt 检测到通话时收到提醒。",
   "Add meetings": "添加会议",
   "Add meetings to {folder}": "将会议添加到{folder}",
-  "New note": "新建笔记",
+  "New meeting note": "新建会议笔记",
   "In this folder": "已在此文件夹中",
   "Notes and recordings started here are saved in this folder.": "在此处创建的笔记和开始的录音都会保存到此文件夹。",
   "You can use calendar events to add meeting titles and attendees to your notes.": "你可以使用日历事件为笔记添加会议标题和参会者。",

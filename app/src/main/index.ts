@@ -68,8 +68,10 @@ import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWh
 import { hookCallNames, watchIds, type Watch } from './callNames'
 import { hookOtherSide } from './callNames/onlyOther'
 import { setNotesSaver } from './askNotes'
-import { hookBrain } from './brain'
-import { hookBrainIpc } from './brain/ipc'
+import { hookMemories } from './memories'
+import { hookMemoriesIpc } from './memories/ipc'
+import { DocStore } from './docs/store'
+import { hookDocsIpc } from './docs/ipc'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
 import { setJargon, setOwnerName } from './vocab'
@@ -803,10 +805,13 @@ app.whenReady().then(() => {
   // chat across meetings: every finished meeting chunked and embedded in the background, last in the queue
   const library = new Library(store.db)
   const indexer = createIndexer({ store, library, embedder, queue })
-  // fork: the brain, learning from meetings and Ask threads (brain/), and its page's calls
-  const brain = hookBrain({ store, library, queue, model, embedder, me, changed: () => win?.webContents.send('brain:changed') })
-  brain.start()
-  hookBrainIpc(ipcMain, brain)
+  // fork: notes, files written in folders beside meetings (docs/), and their calls
+  const docs = new DocStore(store.db)
+  hookDocsIpc(ipcMain, { docs, changed: () => win?.webContents.send('docs:changed') })
+  // fork: memories, learned from meetings and Ask threads (memories/), and its page's calls
+  const memories = hookMemories({ store, library, docs, foldersChanged: () => foldersChanged(), queue, model, embedder, me, changed: () => win?.webContents.send('memories:changed') })
+  memories.start()
+  hookMemoriesIpc(ipcMain, memories)
   indexerRef = indexer
   setup.onEmbedModel(() => void indexer.schedule())
   onMeetingStart(() => queue.recordingChanged())

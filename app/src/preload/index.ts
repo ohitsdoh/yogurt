@@ -173,14 +173,32 @@ const api: YogurtApi = {
       return () => { ipcRenderer.removeListener('chat:changed', on) }
     },
   },
-  // fork: the brain's knowledge (main/brain/ipc.ts)
-  brain: {
-    get: () => ipcRenderer.invoke('brain:get'),
-    add: (f) => ipcRenderer.invoke('brain:add', f),
-    edit: (id, f) => ipcRenderer.invoke('brain:edit', id, f),
-    remove: (id) => ipcRenderer.invoke('brain:remove', id),
-    relearn: (o) => ipcRenderer.invoke('brain:relearn', o),
-    onChange: (cb) => { const on = () => cb(); ipcRenderer.on('brain:changed', on); return () => { ipcRenderer.removeListener('brain:changed', on) } },
+  // fork: notes (main/docs/ipc.ts)
+  docs: {
+    list: (folderId) => ipcRenderer.invoke('docs:list', folderId),
+    get: (id) => ipcRenderer.invoke('docs:get', id),
+    create: (kind, folderId) => ipcRenderer.invoke('docs:create', kind, folderId),
+    save: (id, patch) => ipcRenderer.invoke('docs:save', id, patch),
+    trash: (id) => ipcRenderer.invoke('docs:trash', id),
+    restore: (id) => ipcRenderer.invoke('docs:restore', id),
+    setFolder: (id, folderId, on) => ipcRenderer.invoke('docs:folder', id, folderId, on),
+    onChange: (cb) => { const on = () => cb(); ipcRenderer.on('docs:changed', on); return () => { ipcRenderer.removeListener('docs:changed', on) } },
+  },
+  // fork: memories (main/memories/ipc.ts)
+  memories: {
+    get: () => ipcRenderer.invoke('memories:get'),
+    add: (f) => ipcRenderer.invoke('memories:add', f),
+    edit: (id, f) => ipcRenderer.invoke('memories:edit', id, f),
+    remove: (id) => ipcRenderer.invoke('memories:remove', id),
+    relearn: (o) => ipcRenderer.invoke('memories:relearn', o),
+    folder: (folderId) => ipcRenderer.invoke('memories:folder', folderId),
+    seen: (folderId) => ipcRenderer.invoke('memories:seen', folderId),
+    fresh: () => ipcRenderer.invoke('memories:fresh'),
+    folderIdeas: () => ipcRenderer.invoke('memories:folder-ideas'),
+    decisions: () => ipcRenderer.invoke('memories:decisions'),
+    createIdeaFolder: (name) => ipcRenderer.invoke('memories:create-idea-folder', name),
+    dismissIdea: (name) => ipcRenderer.invoke('memories:dismiss-idea', name),
+    onChange: (cb) => { const on = () => cb(); ipcRenderer.on('memories:changed', on); return () => { ipcRenderer.removeListener('memories:changed', on) } },
   },
   conversations: {
     waitsForMeeting: () => ipcRenderer.invoke('conversations:waits-for-meeting'),
@@ -296,8 +314,9 @@ const api: YogurtApi = {
   },
   search: { query: (q, folder, people) => ipcRenderer.invoke('search:query', q, folder, people), people: () => ipcRenderer.invoke('search:people') },
   folders: {
-    suggestion: (id) => ipcRenderer.invoke('folders:suggestion', id),
-    dismissSuggestion: (id) => ipcRenderer.invoke('folders:dismiss-suggestion', id),
+    suggestions: (id) => ipcRenderer.invoke('folders:suggestions', id),
+    suggestedMeetings: (folderId) => ipcRenderer.invoke('folders:suggested-meetings', folderId),
+    dismissSuggestion: (id, folderId) => ipcRenderer.invoke('folders:dismiss-suggestion', id, folderId),
     list: () => ipcRenderer.invoke('folders:list'),
     reorder: (ids) => ipcRenderer.invoke('folders:reorder', ids),
     of: (meetingId) => ipcRenderer.invoke('folders:of', meetingId),

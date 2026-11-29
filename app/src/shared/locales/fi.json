@@ -682,7 +682,7 @@
   "You can get a reminder when Yogurt detects a call.": "Voit saada muistutuksen, kun Yogurt havaitsee puhelun.",
   "Add meetings": "Lisää kokouksia",
   "Add meetings to {folder}": "Lisää kokouksia kansioon {folder}",
-  "New note": "Uusi muistiinpano",
+  "New meeting note": "Uusi kokousmuistiinpano",
   "In this folder": "Tässä kansiossa",
   "Notes and recordings started here are saved in this folder.": "Täällä aloitetut muistiinpanot ja tallenteet tallennetaan tähän kansioon.",
   "You can use calendar events to add meeting titles and attendees to your notes.": "Voit lisätä kokousten nimet ja osallistujat muistiinpanoihin kalenteritapahtumista.",

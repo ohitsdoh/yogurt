@@ -634,7 +634,7 @@
   "You can get a reminder when Yogurt detects a call.": "Yogurt가 통화를 감지하면 알림을 받을 수 있어요.",
   "Add meetings": "회의 추가",
   "Add meetings to {folder}": "{folder}에 회의 추가",
-  "New note": "새 노트",
+  "New meeting note": "새 회의 노트",
   "In this folder": "이 폴더에 있음",
   "Notes and recordings started here are saved in this folder.": "여기에서 시작한 노트와 녹음은 이 폴더에 저장됩니다.",
   "You can use calendar events to add meeting titles and attendees to your notes.": "캘린더 일정으로 노트에 회의 제목과 참석자를 추가할 수 있어요.",

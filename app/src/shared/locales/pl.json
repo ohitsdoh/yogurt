@@ -712,7 +712,7 @@
   "You can get a reminder when Yogurt detects a call.": "Możesz otrzymać przypomnienie, gdy Yogurt wykryje rozmowę.",
   "Add meetings": "Dodaj spotkania",
   "Add meetings to {folder}": "Dodaj spotkania do folderu {folder}",
-  "New note": "Nowa notatka",
+  "New meeting note": "Nowa notatka ze spotkania",
   "In this folder": "W tym folderze",
   "Notes and recordings started here are saved in this folder.": "Notatki i nagrania rozpoczęte tutaj zapisują się w tym folderze.",
   "You can use calendar events to add meeting titles and attendees to your notes.": "Możesz użyć wydarzeń kalendarza, by dodać tytuły i uczestników do notatek.",

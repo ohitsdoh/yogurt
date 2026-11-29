@@ -6,7 +6,7 @@ import { oneEdit, parseSearchQuery, type SearchOptions } from '../shared/searchQ
 import { echoConfidence } from './asr/echo'
 import { backfillPeople, rememberPeople, resolvePeople } from './people'
 import { attendeeMembership, matchingOwnEmail, normalizedEmail, personEmail, sameAttendeeMembership } from '../shared/people'
-import type { FolderSuggestionRecord } from '../shared/folderSuggestion'
+import type { FolderPick, FolderSuggestionRow, FolderSuggestionState } from '../shared/folderSuggestion'
 import { unusedPreparedNote } from '../shared/agendaNote'
 import { speakerOrder } from '../shared/speakerColors'
 import { DatabaseSync } from 'node:sqlite'
@@ -93,7 +93,8 @@ const CJK_RUNS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script
 /** A named group of meetings; a meeting can be in several. count: how many meetings are in it */
 export type Folder = FolderAppearance & { id: string; name: string; createdAt: number; count: number }
 const toFolder = (r: Row): Folder => ({ id: String(r.id), name: String(r.name), createdAt: Number(r.created_at), count: Number(r.count ?? 0), ...folderAppearance(r.icon, r.color) })
-const folderAppearance = (icon: unknown, color: unknown): FolderAppearance => ({ icon: isFolderIcon(icon) ? icon : 'folder', color: isFolderColor(color) ? color : 'default' })
+/** fork: exported for notes' folders (docs/store.ts) */
+export const folderAppearance = (icon: unknown, color: unknown): FolderAppearance => ({ icon: isFolderIcon(icon) ? icon : 'folder', color: isFolderColor(color) ? color : 'default' })
 /** a meeting column's value is not a meeting in the Trash */
 const notTrashed = (col: string) => ` AND ${col} NOT IN (SELECT id FROM meetings WHERE trashed_at IS NOT NULL)`
 const FOLDER_COLS = `sp.*, (SELECT count(*) FROM folder_meetings x WHERE x.folder_id = sp.id${notTrashed('x.meeting_id')}) AS count`
@@ -264,6 +265,17 @@ export class Store {
     if (!meetingCols.includes('dismissed_attendees')) this.db.exec('ALTER TABLE meetings ADD COLUMN dismissed_attendees TEXT')
     for (const [name, type] of [['suggested_folder_id', 'TEXT'], ['suggestion_state', 'TEXT'], ['suggestion_confidence', 'REAL'], ['suggestion_attempt', 'TEXT']]) {
       if (!meetingCols.includes(name)) this.db.exec(`ALTER TABLE meetings ADD COLUMN ${name} ${type}`)
+    }
+    // Fork change: one suggestion row per meeting and folder (a meeting can be in several folders). The one-folder
+    // columns above are read once, into it, and no longer written; suggestion_attempt stays the meeting's last try.
+    const hadSuggestions = !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'folder_suggestions'").get()
+    this.db.exec(`CREATE TABLE IF NOT EXISTS folder_suggestions (
+        meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
+        state TEXT NOT NULL, confidence REAL, created_at INTEGER NOT NULL, PRIMARY KEY (meeting_id, folder_id))`)
+    if (!hadSuggestions) {
+      this.db.prepare(`INSERT OR IGNORE INTO folder_suggestions (meeting_id, folder_id, state, confidence, created_at)
+        SELECT id, suggested_folder_id, suggestion_state, suggestion_confidence, ? FROM meetings
+        WHERE suggested_folder_id IS NOT NULL AND suggestion_state IN ('pending', 'accepted', 'dismissed') AND suggested_folder_id IN (SELECT id FROM folders)`).run(Date.now())
     }
     if (!meetingCols.includes('prepared_event_end')) this.db.exec('ALTER TABLE meetings ADD COLUMN prepared_event_end INTEGER')
     if (!meetingCols.includes('last_opened_at')) this.db.exec('ALTER TABLE meetings ADD COLUMN last_opened_at INTEGER')
@@ -855,25 +867,74 @@ export class Store {
       return true
     })
   }
-  /** in a folder already: nothing changes */
+  /** in a folder already: nothing changes; a pending suggestion of this folder counts as taken */
   addToFolder(folderId: string, meetingId: string) {
     this.writeAtomically(() => {
       this.db.prepare('INSERT OR IGNORE INTO folder_meetings (folder_id, meeting_id, added_at) VALUES (?, ?, ?)').run(folderId, meetingId, Date.now())
-      this.db.prepare("UPDATE meetings SET suggestion_state = CASE WHEN suggested_folder_id = ? THEN 'accepted' ELSE 'dismissed' END WHERE id = ? AND (suggestion_state IS NULL OR suggestion_state = 'pending')").run(folderId, meetingId)
+      this.db.prepare("UPDATE folder_suggestions SET state = 'accepted' WHERE meeting_id = ? AND folder_id = ? AND state = 'pending'").run(meetingId, folderId)
     })
   }
-  folderSuggestion(id: string): FolderSuggestionRecord {
-    const r = this.db.prepare('SELECT suggested_folder_id, suggestion_state, suggestion_confidence, suggestion_attempt FROM meetings WHERE id = ?').get(id) as Row | undefined
-    return { folderId: r?.suggested_folder_id == null ? null : String(r.suggested_folder_id), state: (r?.suggestion_state ?? null) as FolderSuggestionRecord['state'], confidence: r?.suggestion_confidence == null ? null : Number(r.suggestion_confidence), attempted: r?.suggestion_attempt == null ? null : String(r.suggestion_attempt) }
+  /** Fork change: every folder suggestion a meeting has had, decided or not, most confident first */
+  folderSuggestions(meetingId: string): FolderSuggestionRow[] {
+    return (this.db.prepare('SELECT folder_id, state, confidence FROM folder_suggestions WHERE meeting_id = ? ORDER BY confidence DESC, created_at').all(meetingId) as Row[])
+      .map(r => ({ folderId: String(r.folder_id), state: String(r.state) as FolderSuggestionState, confidence: r.confidence == null ? null : Number(r.confidence) }))
   }
-  saveFolderSuggestion(id: string, result: { folderId: string | null; confidence: number | null }, attempt: string) {
-    this.db.prepare('UPDATE meetings SET suggested_folder_id = ?, suggestion_state = ?, suggestion_confidence = ?, suggestion_attempt = ? WHERE id = ? AND suggestion_state IS NULL')
-      .run(result.folderId, result.folderId ? 'pending' : null, result.confidence, attempt, id)
+  /** the folders still waiting on the person for this meeting, most confident first; never one it is already in */
+  pendingFolderSuggestions(meetingId: string): Folder[] {
+    return (this.db.prepare(`SELECT ${FOLDER_COLS} FROM folders sp JOIN folder_suggestions fs ON fs.folder_id = sp.id
+      WHERE fs.meeting_id = ? AND fs.state = 'pending' AND NOT EXISTS (SELECT 1 FROM folder_meetings fm WHERE fm.folder_id = sp.id AND fm.meeting_id = fs.meeting_id)
+      ORDER BY fs.confidence DESC, fs.created_at`).all(meetingId) as Row[]).map(toFolder)
   }
-  dismissFolderSuggestion(id: string) {
-    this.db.prepare("UPDATE meetings SET suggestion_state = 'dismissed' WHERE id = ? AND (suggestion_state IS NULL OR suggestion_state = 'pending')").run(id)
+  /** fork: meetings offered for a folder (a suggested new folder's meetings), pending the person's choice like a model's picks */
+  offerFolder(folderId: string, meetingIds: string[], confidence = 1) {
+    this.writeAtomically(() => { for (const id of new Set(meetingIds)) this.suggest(id, folderId, confidence) })
   }
-  removeFromFolder(folderId: string, meetingId: string) { this.db.prepare('DELETE FROM folder_meetings WHERE folder_id = ? AND meeting_id = ?').run(folderId, meetingId) }
+  /**
+   * One folder suggested for a meeting, pending: only when both are there (the meeting not in the Trash), the meeting
+   * isn't in that folder, and the folder wasn't suggested, taken or turned down for it before.
+   */
+  private suggest(meetingId: string, folderId: string, confidence: number) {
+    this.db.prepare(`INSERT OR IGNORE INTO folder_suggestions (meeting_id, folder_id, state, confidence, created_at)
+      SELECT ?, ?, 'pending', ?, ? WHERE EXISTS (SELECT 1 FROM meetings WHERE id = ? AND trashed_at IS NULL) AND EXISTS (SELECT 1 FROM folders WHERE id = ?)
+      AND NOT EXISTS (SELECT 1 FROM folder_meetings WHERE meeting_id = ? AND folder_id = ?)`).run(meetingId, folderId, confidence, Date.now(), meetingId, folderId, meetingId, folderId)
+  }
+  /** fork: the meetings still suggested for a folder, newest first, for its page */
+  suggestedMeetings(folderId: string): Array<Pick<Meeting, 'id' | 'title' | 'startedAt'>> {
+    return (this.db.prepare(`SELECT m.id, m.title, m.started_at FROM folder_suggestions fs JOIN meetings m ON m.id = fs.meeting_id
+      WHERE fs.folder_id = ? AND fs.state = 'pending' AND m.trashed_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM folder_meetings fm WHERE fm.folder_id = fs.folder_id AND fm.meeting_id = fs.meeting_id)
+      ORDER BY m.started_at DESC, m.id`).all(folderId) as Row[])
+      .map(r => ({ id: String(r.id), title: String(r.title), startedAt: Number(r.started_at) }))
+  }
+  /** the folder set (its fingerprint) the meeting was last asked about */
+  suggestionAttempt(meetingId: string): string | null {
+    const r = this.db.prepare('SELECT suggestion_attempt FROM meetings WHERE id = ?').get(meetingId) as Row | undefined
+    return r?.suggestion_attempt == null ? null : String(r.suggestion_attempt)
+  }
+  /** a model's picks, kept pending; a folder already filed, suggested or turned down for this meeting is left as it is */
+  saveFolderSuggestions(meetingId: string, picks: FolderPick[], attempt: string) {
+    this.writeAtomically(() => {
+      for (const p of picks) this.suggest(meetingId, p.folderId, p.confidence)
+      this.db.prepare('UPDATE meetings SET suggestion_attempt = ? WHERE id = ?').run(attempt, meetingId)
+    })
+  }
+  /** turns down one suggested folder for a meeting, or (no folder) every pending one; it is not offered again */
+  dismissFolderSuggestion(meetingId: string, folderId?: string) {
+    if (folderId === undefined) this.db.prepare("UPDATE folder_suggestions SET state = 'dismissed' WHERE meeting_id = ? AND state = 'pending'").run(meetingId)
+    else this.markFolderDismissed(meetingId, folderId)
+  }
+  private markFolderDismissed(meetingId: string, folderId: string) {
+    this.db.prepare(`INSERT INTO folder_suggestions (meeting_id, folder_id, state, confidence, created_at) SELECT ?, ?, 'dismissed', NULL, ?
+      WHERE EXISTS (SELECT 1 FROM meetings WHERE id = ?) AND EXISTS (SELECT 1 FROM folders WHERE id = ?)
+      ON CONFLICT (meeting_id, folder_id) DO UPDATE SET state = 'dismissed'`).run(meetingId, folderId, Date.now(), meetingId, folderId)
+  }
+  /** a folder the person takes a meeting out of is never suggested for it again */
+  removeFromFolder(folderId: string, meetingId: string) {
+    this.writeAtomically(() => {
+      const removed = this.db.prepare('DELETE FROM folder_meetings WHERE folder_id = ? AND meeting_id = ?').run(folderId, meetingId)
+      if (Number(removed.changes)) this.markFolderDismissed(meetingId, folderId)
+    })
+  }
   /** the folders a meeting is in, by name */
   foldersOf(meetingId: string): Folder[] {
     return (this.db.prepare(`SELECT ${FOLDER_COLS} FROM folders sp JOIN folder_meetings l ON l.folder_id = sp.id WHERE l.meeting_id = ? ORDER BY sp.name COLLATE NOCASE, sp.created_at`).all(meetingId) as Row[]).map(toFolder)

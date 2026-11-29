@@ -15,7 +15,9 @@ import { command, onMac } from './keys'
 import { TrashToast } from './components/TrashToast'
 import { Trash } from './screens/Trash'
 import { ChatPage } from './screens/ChatPage'
-import { BrainPage } from './screens/BrainPage'
+import { MemoriesPage } from './screens/MemoriesPage'
+import { DocPage, DocsPage } from './screens/Docs'
+import { DecisionsPage } from './screens/Decisions'
 import { BootScreen, MacLaunch } from './components/BootScreen'
 import { bootHoldMs } from '../../shared/onboarding'
 import { Folder } from './screens/Folder'
@@ -199,13 +201,18 @@ export function App() {
   const folder = folderId ? folders?.find((s) => s.id === folderId) : undefined
   const suggestedFolder = noteId ? folders?.find((s) => s.id === suggestedFolders[noteId]) : undefined
   // a folder's page waits for the list; a folder that is gone shows Meetings
-  const folderScreen = folderId && (folder ? <Folder key={folder.id} folder={folder} open={open} onUploaded={(id) => setSuggestedFolders((current) => ({ ...current, [id]: folder.id }))} /> : foldersFailed ? <div className="native-library"><ReadError className="library-empty" testId="folder-list-error" retry={retryFolders} /></div> : !folders ? <div className="native-folder"><StartRecording folderId={folderId} /><div className="native-library"><LoadingContent pending testId="meetings-loading" skeleton={<><div className="library-page-heading"><h1><span className="loading-bar" style={{ width: 140 }} /></h1></div><MeetingListLoading showFolders={false} /></>} /></div></div> : null)
+  const folderScreen = folderId && (folder ? <Folder key={folder.id} folder={folder} open={open} go={go} onUploaded={(id) => setSuggestedFolders((current) => ({ ...current, [id]: folder.id }))} /> : foldersFailed ? <div className="native-library"><ReadError className="library-empty" testId="folder-list-error" retry={retryFolders} /></div> : !folders ? <div className="native-folder"><StartRecording folderId={folderId} /><div className="native-library"><LoadingContent pending testId="meetings-loading" skeleton={<><div className="library-page-heading"><h1><span className="loading-bar" style={{ width: 140 }} /></h1></div><MeetingListLoading showFolders={false} /></>} /></div></div> : null)
   const screen = settings ? <Settings revision={settingsRevision} focus={route.startsWith('/settings/') ? route.slice('/settings/'.length) : undefined} /> : noteId ? <Note key={noteId} id={noteId} onSource={openSource} onTitleChange={setMeeting} at={jump?.id === noteId ? jump : undefined}
     onResumeRequested={resumeRequested ? () => { setResumeRequested(false); rememberRoute(route) } : undefined}
     folderSuggestion={suggestedFolder ? { folder: suggestedFolder, dismiss: () => dismissFolderSuggestion(noteId) } : undefined} />
     : chatId !== undefined ? <ChatPage id={chatId} go={go} openSource={openSource} />
-    // fork: the Brain page (screens/BrainPage.tsx)
-    : route === '/brain' ? <BrainPage go={go} />
+    // fork: the Memories page (screens/MemoriesPage.tsx)
+    : route === '/memories' ? <MemoriesPage go={go} />
+    // fork: notes (screens/Docs.tsx)
+    : route === '/docs' ? <DocsPage go={go} />
+    : route.startsWith('/doc/') ? <DocPage key={route} id={route.slice('/doc/'.length)} go={go} />
+    // fork: the Decision log (screens/Decisions.tsx)
+    : route === '/decisions' || route.startsWith('/decisions/') ? <DecisionsPage key={route} go={go} folderId={route.startsWith('/decisions/') ? route.slice('/decisions/'.length) : undefined} />
     : trash ? <Trash open={open} /> : folderScreen || <Home open={open} openSearch={openSearch} openFolder={(id) => go(`/folder/${id}`)} agendaJump={agendaJump} searching={searching} />
   const mac = window.yogurt.platform === 'darwin'
   const startupError = !setup && setupFailed

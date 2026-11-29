@@ -60,24 +60,28 @@ export function FolderPicker({ meetingId, meetingIds, memberships, suggestedId, 
 
 /**
  * The note's folders chip, beside its date and people: the folders it is in, or Add to folder. It opens the same list
- * as the note's menu.
+ * as the note's menu. Fork change: a suggested folder shows beside the folders a note is already in (a note can be in
+ * several), one at a time, most likely first; taking or dismissing it brings up the next.
  */
 export function FolderChip({ meetingId, onNew, suggestion: manualSuggestion, row, rowFolders, children, onChoose }: { meetingId: string; onNew?: () => void; suggestion?: FolderSuggestion; row?: boolean; rowFolders?: MeetingCard['folders']; children?: ReactNode; onChoose?: (folderId: string) => void }) {
-  const [automatic, setAutomatic] = useState<Folder | null>(null)
+  const [automatic, setAutomatic] = useState<Folder[]>([])
   useEffect(() => {
-    setAutomatic(null)
+    setAutomatic([])
     let seq = 0
     const load = () => {
       const current = ++seq
-      void window.yogurt.folders.suggestion(meetingId).then(folder => { if (current === seq) setAutomatic(folder) }, () => {})
+      void window.yogurt.folders.suggestions(meetingId).then(list => { if (current === seq) setAutomatic(list) }, () => {})
     }
     load()
     const off = window.yogurt.folders.onChange(load), offMeetings = window.yogurt.meetings.onChange(load)
     return () => { seq++; off(); offMeetings() }
   }, [meetingId])
-  const suggestion = manualSuggestion ?? (automatic ? { folder: automatic, dismiss: () => setAutomatic(null) } : undefined)
   const { folders: mine, failed } = useFolderRead(row ? null : meetingId)
   const folders = row ? rowFolders : mine
+  const isIn = (id: string) => !!folders?.some(f => f.id === id)
+  const next = automatic.find(f => !isIn(f.id) && f.id !== manualSuggestion?.folder.id)
+  const suggestion = (manualSuggestion && !isIn(manualSuggestion.folder.id) ? manualSuggestion : undefined)
+    ?? (next ? { folder: next, dismiss: () => setAutomatic(list => list.filter(f => f.id !== next.id)) } : undefined)
   const reduced = useReducedMotion()
   const [transition, setTransition] = useState<{ folder: Folder; phase: 'saving' | 'accepted' | 'dismissed' | 'settled' } | null>(null)
   const [adding, setAdding] = useState(false)
@@ -92,9 +96,9 @@ export function FolderChip({ meetingId, onNew, suggestion: manualSuggestion, row
     if (focus && document.activeElement === document.body) (row ? focus : chip.current)?.focus({ preventScroll: true })
   })
   useEffect(() => {
-    if (suggestion && folders?.length) suggestion.dismiss()
-    if (transition?.phase === 'settled' && folders?.length) setTransition(null)
-  }, [folders, suggestion, transition])
+    if (manualSuggestion && isIn(manualSuggestion.folder.id)) manualSuggestion.dismiss()
+    if (transition?.phase === 'settled' && isIn(transition.folder.id)) setTransition(null)
+  }, [folders, manualSuggestion, transition])
   useEffect(() => {
     if (!open) return
     const away = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
@@ -110,22 +114,26 @@ export function FolderChip({ meetingId, onNew, suggestion: manualSuggestion, row
     else if (e.key === 'Tab') setOpen(false)
   }
   // Hold the clicked pill through independent suggestion/membership refreshes and the exit motion.
-  const held = transition && !(transition.phase === 'settled' && folders?.length) ? transition : null
-  const proposed = held?.folder ?? (folders?.length === 0 ? suggestion?.folder : undefined)
+  const held = transition && !(transition.phase === 'settled' && isIn(transition.folder.id)) ? transition : null
+  const proposed = held?.folder ?? (folders ? suggestion?.folder : undefined)
   const accepted = held?.phase === 'accepted' || held?.phase === 'settled'
-  const label = proposed?.name ?? folders?.[0]?.name ?? t('Add to folder')
-  const more = !proposed && folders && folders.length > 1 ? folders.length - 1 : 0
+  // filed somewhere and something else suggested: the folders chip and the suggestion stand side by side
+  const beside = !!proposed && !!folders?.length
+  // the suggestion standing in for the chip (not filed anywhere yet)
+  const solo = beside ? undefined : proposed
+  const label = solo?.name ?? folders?.[0]?.name ?? t('Add to folder')
+  const more = (!proposed || beside) && folders && folders.length > 1 ? folders.length - 1 : 0
   const focusAfterSuggestion = () => row ? root.current?.closest('li')?.querySelector<HTMLButtonElement>('.native-meeting-link') : chip.current
   const clearSuggestion = (focus: HTMLButtonElement | null | undefined) => {
     focusAfterCommit.current = focus ?? null
     toasts.close(`folder-suggestion-${meetingId}`); suggestion?.dismiss()
-    setAutomatic(null); setOpen(false)
+    setOpen(false)
   }
   const dismissSuggestion = async () => {
     if (!proposed || adding || held) return
     const focus = focusAfterSuggestion()
     setAdding(true); setTransition({ folder: proposed, phase: 'saving' })
-    try { await window.yogurt.folders.dismissSuggestion(meetingId); setTransition({ folder: proposed, phase: 'dismissed' }); clearSuggestion(focus) }
+    try { await window.yogurt.folders.dismissSuggestion(meetingId, proposed.id); setTransition({ folder: proposed, phase: 'dismissed' }); clearSuggestion(focus) }
     catch { setTransition(null); toasts.add({ title: t("Yogurt couldn't make that change. Try again.") }) }
     finally { setAdding(false) }
   }
@@ -155,23 +163,30 @@ export function FolderChip({ meetingId, onNew, suggestion: manualSuggestion, row
     const timer = setTimeout(finish, reduced ? motion.micro : motion.base)
     return () => clearTimeout(timer)
   }, [transition, reduced])
-  const appearance = proposed ?? folders?.[0]
+  const appearance = solo ?? folders?.[0]
   if (row && !proposed) return children
   if (!row && !mine && !failed) return null
-  const trigger = <button ref={chip} data-testid="note-folders" aria-label={more ? `${label} ${moreItems(more)}` : undefined} aria-haspopup="menu" aria-expanded={onChoose ? undefined : !!open} onClick={(e) => { if (onChoose && proposed) onChoose(proposed.id); else setOpen((o) => o ? false : e.detail > 0 ? 'pointer' : 'keyboard') }}
-    title={proposed?.name ?? (folders?.map((s) => s.name).join(', ') || undefined)}
-    className={proposed ? 'note-folder-name' : 'note-chip flex max-w-64 items-center gap-1.5 rounded-md border border-line px-2.5 text-[13px] text-muted'}>
-    {row && proposed ? <span className="meeting-folder-dot" data-folder-color={proposed.color} aria-hidden="true" /> : appearance ? <FolderGlyph appearance={appearance} size={14} /> : <FolderIcon size={14} aria-hidden="true" className="shrink-0" />}<span data-testid="note-folders-summary" className="truncate">{label}{more > 0 && <> {compactCount(more)}</>}</span>
+  const openMenu = (e: { detail: number }) => setOpen((o) => o ? false : e.detail > 0 ? 'pointer' : 'keyboard')
+  const trigger = <button ref={chip} data-testid="note-folders" aria-label={more ? `${label} ${moreItems(more)}` : undefined} aria-haspopup="menu" aria-expanded={onChoose ? undefined : !!open} onClick={(e) => { if (onChoose && solo) onChoose(solo.id); else openMenu(e) }}
+    title={solo?.name ?? (folders?.map((s) => s.name).join(', ') || undefined)}
+    className={solo ? 'note-folder-name' : 'note-chip flex max-w-64 items-center gap-1.5 rounded-md border border-line px-2.5 text-[13px] text-muted'}>
+    {row && solo ? <span className="meeting-folder-dot" data-folder-color={solo.color} aria-hidden="true" /> : appearance ? <FolderGlyph appearance={appearance} size={14} /> : <FolderIcon size={14} aria-hidden="true" className="shrink-0" />}<span data-testid="note-folders-summary" className="truncate">{label}{more > 0 && <> {compactCount(more)}</>}</span>
   </button>
+  // beside the folders chip, the suggestion has its own name button (in a row, the row's own pills stand for the chip)
+  const proposalName = proposed && beside && <button data-testid={row ? 'note-folders' : 'folder-suggestion-name'} aria-haspopup="menu" aria-expanded={onChoose ? undefined : !!open} onClick={(e) => { if (onChoose) onChoose(proposed.id); else openMenu(e) }} title={proposed.name} className="note-folder-name">
+    {row ? <span className="meeting-folder-dot" data-folder-color={proposed.color} aria-hidden="true" /> : <FolderGlyph appearance={proposed} size={14} />}<span className="truncate">{proposed.name}</span>
+  </button>
+  const proposal = proposed && <div data-testid="folder-suggestion" role="group" aria-label={accepted ? t('Folders') : t('Suggested')} inert={held?.phase === 'dismissed'} data-phase={held?.phase} className={row ? 'meeting-folder-pill meeting-folder-proposal' : 'note-chip note-folder-proposal flex items-center rounded-md border border-line text-[13px] text-muted'}>
+    {beside ? proposalName : trigger}
+    <div className="note-folder-actions" inert={accepted || held?.phase === 'dismissed'}>
+      <button data-testid="folder-suggestion-cancel" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void dismissSuggestion()} aria-label={t('Dismiss suggestion')} title={t('Dismiss suggestion')}><X size={row ? 12 : 15} aria-hidden="true" /></button>
+      <button data-testid="folder-suggestion-confirm" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void confirmSuggestion()} aria-label={t('Add to folder')} title={t('Add to folder')}><Check size={row ? 12 : 15} aria-hidden="true" /></button>
+    </div>
+  </div>
+  if (row && beside) return <>{children}<div ref={root} className="meeting-folder-suggestion" onClick={e => e.stopPropagation()}>{proposal}</div></>
   return (
-    <div ref={root} className={row ? 'meeting-folder-suggestion' : 'relative'} onClick={row ? e => e.stopPropagation() : undefined}>
-      {proposed ? <div data-testid="folder-suggestion" role="group" aria-label={accepted ? t('Folders') : t('Suggested')} inert={held?.phase === 'dismissed'} data-phase={held?.phase} className={row ? 'meeting-folder-pill meeting-folder-proposal' : 'note-chip note-folder-proposal flex items-center rounded-md border border-line text-[13px] text-muted'}>
-        {trigger}
-        <div className="note-folder-actions" inert={accepted || held?.phase === 'dismissed'}>
-          <button data-testid="folder-suggestion-cancel" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void dismissSuggestion()} aria-label={t('Dismiss suggestion')} title={t('Dismiss suggestion')}><X size={row ? 12 : 15} aria-hidden="true" /></button>
-          <button data-testid="folder-suggestion-confirm" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void confirmSuggestion()} aria-label={t('Add to folder')} title={t('Add to folder')}><Check size={row ? 12 : 15} aria-hidden="true" /></button>
-        </div>
-      </div> : trigger}
+    <div ref={root} className={row ? 'meeting-folder-suggestion' : beside ? 'relative flex items-center gap-1.5' : 'relative'} onClick={row ? e => e.stopPropagation() : undefined}>
+      {beside ? <>{trigger}{proposal}</> : proposed ? proposal : trigger}
       {presence.value && <div data-testid="folder-menu" {...presence.props} data-anchor="start" role="menu" aria-label={t('Add to folder')} onKeyDown={key}
         className="menu-entry absolute start-0 top-full z-30 mt-2 max-h-80 w-60 overflow-y-auto rounded-xl border border-line bg-float p-1.5 shadow-[var(--shadow)]">
         <FolderPicker autoFocus testId="folder-chip-list" meetingId={meetingId} suggestedId={proposed?.id} onNew={() => { setOpen(false); onNew?.() }} />

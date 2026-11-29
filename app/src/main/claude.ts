@@ -13,7 +13,7 @@ import type { Llm } from './notes/enhance'
  * - An Ask answer keeps Claude Code's own system prompt and the person's own Claude Code settings (that is how their
  *   claude.ai connectors load), and may search the web and read their Slack. Only the tools listed below run: every
  *   other one is refused (--permission-mode dontAsk), whatever their settings allow, so Slack is read and never written.
- * - Other work (notes, notes edits, the brain's learning) gets no settings, no MCP servers, no tools and a short system
+ * - Other work (notes, notes edits, learning memories) gets no settings, no MCP servers, no tools and a short system
  *   prompt of its own.
  *
  * YOGURT_CLAUDE_BIN: the claude program, when it isn't found on its own. YOGURT_CLAUDE_MODEL: a model for it (the
@@ -27,7 +27,7 @@ const TIMEOUT_MS = 10 * 60_000
 
 const DIAGRAMS = 'When asked for a diagram (a flowchart, a sequence, an org chart, a timeline), draw it as a Mermaid code block (```mermaid) with short labels: Yogurt draws it.'
 
-/** the whole system prompt for work that stays on what it is given: notes, notes edits, the brain's learning */
+/** the whole system prompt for work that stays on what it is given: notes, notes edits, learning memories */
 const SYSTEM = [
   'You help the person who recorded a meeting: you write its notes and answer questions about it, inside the Yogurt meeting notes app.',
   'Each message holds everything you need (the transcript, the notes, the instructions). Follow its instructions exactly.',
@@ -186,7 +186,7 @@ async function claudeChat(prompt: string, onToken: (text: string) => void, signa
 
 /**
  * Claude Code shaped like the notes model, so the notes and Ask can use either one. web: an Ask answer, which may go
- * past the meeting and search the web; notes, notes edits and the brain's learning stay on what they are given.
+ * past the meeting and search the web; notes, notes edits and learning memories stay on what they are given.
  */
 export function claudeLlm(signal?: AbortSignal, o: { web?: boolean } = {}): Llm {
   return {

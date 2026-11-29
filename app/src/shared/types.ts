@@ -247,13 +247,38 @@ export type YogurtApi = {
     onChange(cb: (v: ChatView) => void): () => void
   }
   /** questions across every meeting, in saved conversations (the Chat page) */
-  /** fork: the brain's knowledge (main/brain/) */
-  brain: {
-    get(): Promise<import('./brain').BrainView>
-    add(f: { kind: import('./brain').Kind; subject: string; text: string }): Promise<void>
-    edit(id: number, f: { kind?: import('./brain').Kind; subject?: string; text?: string }): Promise<void>
+  /** fork: notes, files written in folders (main/docs/) */
+  docs: {
+    /** the notes in a folder, or every note */
+    list(folderId?: string): Promise<import('./docs').DocSummary[]>
+    get(id: string): Promise<import('./docs').Doc | null>
+    create(kind: import('./docs').DocKind, folderId?: string): Promise<import('./docs').Doc>
+    save(id: string, patch: { title?: string; body?: string }): Promise<boolean>
+    trash(id: string): Promise<boolean>
+    restore(id: string): Promise<boolean>
+    setFolder(id: string, folderId: string, on: boolean): Promise<boolean>
+    onChange(cb: () => void): () => void
+  }
+  /** fork: memories (main/memories/) */
+  memories: {
+    get(): Promise<import('./memories').MemoriesView>
+    add(f: { kind: import('./memories').Kind; subject: string; text: string }): Promise<void>
+    edit(id: number, f: { kind?: import('./memories').Kind; subject?: string; text?: string }): Promise<void>
     remove(id: number): Promise<void>
     relearn(o: { claude: boolean }): Promise<void>
+    /** fork: a folder's overview, written from memories; null for a folder that is gone */
+    folder(folderId: string): Promise<import('./overview').FolderOverview | null>
+    /** fork: the person looked at a folder's page now */
+    seen(folderId: string): Promise<void>
+    /** fork: by folder id, how much is new since the person last looked */
+    fresh(): Promise<Record<string, number>>
+    /** fork: projects that keep coming up in meetings with no folder yet */
+    folderIdeas(): Promise<import('./overview').FolderIdea[]>
+    /** fork: every decision across folders, newest first */
+    decisions(): Promise<import('./overview').DecisionEntry[]>
+    /** makes the suggested folder; its meetings are offered for it */
+    createIdeaFolder(name: string): Promise<Folder | undefined>
+    dismissIdea(name: string): Promise<void>
     onChange(cb: () => void): () => void
   }
   conversations: {
@@ -346,8 +371,12 @@ export type YogurtApi = {
   search: { query(q: string, folder?: string, people?: Person[]): Promise<SearchResult[]>; people(): Promise<Person[]> }
   /** named folders of meetings; a meeting can be in several, and deleting a folder keeps its meetings */
   folders: {
-    suggestion(meetingId: string): Promise<Folder | null>
-    dismissSuggestion(meetingId: string): Promise<void>
+    /** fork: every folder still suggested for the meeting, most confident first */
+    suggestions(meetingId: string): Promise<Folder[]>
+    /** fork: the meetings still suggested for a folder, newest first */
+    suggestedMeetings(folderId: string): Promise<Array<{ id: string; title: string; startedAt: number }>>
+    /** turns down one suggested folder, or every pending one */
+    dismissSuggestion(meetingId: string, folderId?: string): Promise<void>
     list(): Promise<Folder[]>
     /** All folder IDs in sidebar order. Rejects incomplete or stale lists. */
     reorder(ids: string[]): Promise<boolean>

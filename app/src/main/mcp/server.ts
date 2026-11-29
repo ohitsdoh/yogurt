@@ -81,7 +81,7 @@ const readTools = (platform: string): Tool[] => [
     inputSchema: { type: 'object', properties: {} } },
   { name: 'list_meetings', description: 'Meetings recorded in Yogurt, newest first: id, title, start and end (ISO times), people invited (attendees: name and email from the calendar), call app, and the folders it is in. Optional query finds meetings by words in their title, transcript or notes; optional folder keeps only that folder\'s meetings; optional person keeps only meetings with them.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' }, folder: inFolder, person, limit: { type: 'number', description: 'Most to return (default 20, at most 100)' }, before: { type: 'string', description: 'Only meetings that started before this ISO time, to page back' } } } },
-  { name: 'get_meeting', description: "One meeting: its details, its attendees with their emails, the calendar event it is linked to (calendar_event: title, start, end, calendar; null when none), the folder Yogurt suggests for it (suggested_folder, null when none), the notes the person typed (myNotes) and Yogurt's written summary (Markdown).",
+  { name: 'get_meeting', description: "One meeting: its details, its attendees with their emails, the calendar event it is linked to (calendar_event: title, start, end, calendar; null when none), the folders Yogurt suggests for it (suggested_folders, most likely first; suggested_folder is the first, null when none), the notes the person typed (myNotes) and Yogurt's written summary (Markdown).",
     inputSchema: { type: 'object', properties: { id: idArg }, required: ['id'] } },
   { name: 'get_transcript', description: 'What was said in a meeting, line by line with who said it. format "text" (default): "[mm:ss] Name: words" lines. format "lines": JSON with start_ms, end_ms, speaker, is_me and text. "Them" is the other side of the call when the call app gave no name.',
     inputSchema: { type: 'object', properties: { id: idArg, format: { type: 'string', enum: ['text', 'lines'] } }, required: ['id'] } },
@@ -165,13 +165,8 @@ export function createMcp(d: McpDeps): Mcp {
     if (!m || m.trashedAt != null) throw new Refusal(`No meeting with id ${JSON.stringify(v ?? null)}. list_meetings or search gives the ids.`)
     return m
   }
-  /** the folder Yogurt suggests for a meeting not filed yet, as the note's header offers it */
-  const suggestedFolder = (m: Meeting) => {
-    if (d.store.foldersOf(m.id).length) return null
-    const s = d.store.folderSuggestion(m.id)
-    const f = s.state === 'pending' && s.folderId ? d.store.folder(s.folderId) : undefined
-    return f ? { id: f.id, name: f.name } : null
-  }
+  /** fork change: the folders Yogurt still suggests for a meeting (several, even once it is filed), most likely first */
+  const suggestedFolders = (m: Meeting) => d.store.pendingFolderSuggestions(m.id).map(f => ({ id: f.id, name: f.name }))
   const who = (speaker: string | null, track: Track) => (speaker === AUDIO_SPEAKER ? 'Audio' : track === 'me' || speaker === 'me' ? d.me() || 'You' : speaker || 'Them')
   const events = (r: { status: CalendarStatus; events: CalEvent[] }) => {
     if (!r.events.length && r.status !== 'granted') {
@@ -207,8 +202,8 @@ export function createMcp(d: McpDeps): Mcp {
     },
     async get_meeting(a) {
       const m = meetingOf(a.id)
-      const n = d.store.notes(m.id)
-      return JSON.stringify({ ...summary(m), calendar_event: calendarEvent(m), suggested_folder: suggestedFolder(m), myNotes: n.mine, summary: n.enhanced }, null, 2)
+      const n = d.store.notes(m.id), folders = suggestedFolders(m)
+      return JSON.stringify({ ...summary(m), calendar_event: calendarEvent(m), suggested_folders: folders, suggested_folder: folders[0] ?? null, myNotes: n.mine, summary: n.enhanced }, null, 2)
     },
     async get_transcript(a) {
       const m = meetingOf(a.id)

@@ -32,11 +32,14 @@ it('renders the folder name and real glyph, then dismiss and confirm inside the 
   expect(html.match(/width="15" height="15"/g)).toHaveLength(2)
 })
 
-it('shows the filed chip when another folder was chosen', () => {
+it('shows the filed chip and, beside it, a suggestion for another folder', () => {
   state.mine = [alpha]
   const html = chip()
-  expect(html).not.toContain('data-testid="folder-suggestion"')
+  expect(html).toContain('data-testid="folder-suggestion"')
   expect(html).toContain('>Alpha</span>')
+  expect(html).toContain(`>${suggested.name}</span>`)
+  expect([...html.matchAll(/<button[^>]*data-testid="([^"]+)"/g)].map(match => match[1]))
+    .toEqual(['note-folders', 'folder-suggestion-name', 'folder-suggestion-cancel', 'folder-suggestion-confirm'])
 })
 
 it('uses the named folder’s appearance on a multi-folder picker button', () => {
@@ -65,12 +68,16 @@ it('renders the row suggestion as a folder pill with three keyboard controls and
   expect(html.match(/width="12" height="12"/g)).toHaveLength(2)
 })
 
-it('hides row suggestions for any existing membership', () => {
-  for (const folders of [[alpha], [suggested], [alpha, suggested]]) {
+it('hides a suggestion only once the meeting is in that folder', () => {
+  for (const folders of [[suggested], [alpha, suggested]]) {
     state.mine = folders
     expect(chip(true)).toBe('')
     expect(chip()).not.toContain('data-testid="folder-suggestion"')
   }
+  state.mine = [alpha]
+  const row = chip(true)
+  expect(row).toContain('data-testid="folder-suggestion"')
+  expect(row).toContain('class="meeting-folder-dot" data-folder-color="violet"')
 })
 
 it('has no empty frame when the folder hook refreshes before the Meetings list', () => {

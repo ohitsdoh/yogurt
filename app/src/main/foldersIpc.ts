@@ -11,13 +11,17 @@ export function hookFolders(d: { store: Store; changed: () => void }) {
   const { store } = d
   const folder = (id: unknown): id is string => isId(id) && !!store.folder(id)
   const meeting = (id: unknown): id is string => isId(id) && !!store.meeting(id)
-  ipcMain.handle('folders:suggestion', (_e, id: unknown) => {
-    if (!meeting(id) || store.meeting(id)?.trashedAt != null || store.foldersOf(id).length) return null
-    const s = store.folderSuggestion(id)
-    return s.state === 'pending' && s.folderId ? store.folder(s.folderId) ?? null : null
+  // Fork change: every folder still suggested for a meeting, most confident first, even once it is filed somewhere
+  ipcMain.handle('folders:suggestions', (_e, id: unknown) => {
+    if (!meeting(id) || store.meeting(id)?.trashedAt != null) return []
+    return store.pendingFolderSuggestions(id)
   })
-  ipcMain.handle('folders:dismiss-suggestion', (_e, id: unknown) => {
-    if (meeting(id)) { store.dismissFolderSuggestion(id); d.changed() }
+  // fork: the meetings still suggested for a folder, for its page
+  ipcMain.handle('folders:suggested-meetings', (_e, id: unknown) => (folder(id) ? store.suggestedMeetings(id) : []))
+  // one folder turned down, or every pending one when no folder is named
+  ipcMain.handle('folders:dismiss-suggestion', (_e, id: unknown, folderId?: unknown) => {
+    if (!meeting(id) || (folderId !== undefined && !folder(folderId))) return
+    store.dismissFolderSuggestion(id, folderId as string | undefined); d.changed()
   })
   ipcMain.handle('folders:list', () => store.folders())
   ipcMain.handle('folders:reorder', (_e, ids: unknown) => {

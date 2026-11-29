@@ -5,6 +5,7 @@ import { LoadingContent } from './LoadingContent'
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type RefObject } from 'react'
 import { ArrowDown, ArrowUp, Ellipsis, Palette, Pencil, FolderPlus, Trash2 } from './Icons'
 import { Reorder, useDragControls } from 'motion/react'
+import { onFolderSeen, useLive } from '../useLive'
 import { useReducedMotion, usePopoverPresence } from '../motion'
 import type { Folder } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
@@ -17,6 +18,7 @@ import { toasts } from './TrashToast'
 const sectionOpenKey = 'sidebar.foldersOpen'
 
 export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: string; go: (route: string) => void }) {
+  const fresh = useFreshFolders()
   const [expanded, setExpanded] = useState(() => {
     try { return window.localStorage.getItem(sectionOpenKey) !== 'false' } catch { return true }
   })
@@ -79,7 +81,7 @@ export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: 
             onReorder={next => { latest.current = next; setOrder(next) }}>
             {ids.map((id, i) => {
               const s = folders!.find(f => f.id === id)!
-              return <FolderItem key={s.id} folder={s} current={route === `/folder/${s.id}`} go={go}
+              return <FolderItem key={s.id} folder={s} fresh={fresh} current={route === `/folder/${s.id}`} go={go}
                 constraints={group} reorderable={!busy && ids.length > 1} onDragStart={() => { dragging.current = true }} onDragEnd={() => void save(latest.current)}
                 moveUp={!busy && i > 0 ? () => move(id, -1) : undefined} moveDown={!busy && i < ids.length - 1 ? () => move(id, 1) : undefined}
                 onAppearance={() => setAppearance(s)} onRename={() => setNaming({ folder: s })} onDelete={() => setDeleting(s)} />
@@ -103,8 +105,12 @@ export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: 
   </>
 }
 
-function FolderItem({ folder, current, go, onRename, onDelete, onAppearance, constraints, reorderable, onDragStart, onDragEnd, moveUp, moveDown }: {
-  folder: Folder; current: boolean; go: (route: string) => void; onAppearance: () => void; onRename: () => void; onDelete: () => void
+/** fork: by folder, how much is new since it was last opened (main/memories/overview.ts), kept current */
+const useFreshFolders = () => useLive(() => window.yogurt.memories.fresh(),
+  () => [window.yogurt.memories.onChange, window.yogurt.folders.onChange, window.yogurt.meetings.onChange, onFolderSeen], [])
+
+function FolderItem({ folder, fresh, current, go, onRename, onDelete, onAppearance, constraints, reorderable, onDragStart, onDragEnd, moveUp, moveDown }: {
+  folder: Folder; fresh?: Record<string, number>; current: boolean; go: (route: string) => void; onAppearance: () => void; onRename: () => void; onDelete: () => void
   constraints: RefObject<HTMLDivElement | null>; reorderable: boolean; onDragStart: () => void; onDragEnd: () => void; moveUp?: () => void; moveDown?: () => void
 }) {
   const controls = useDragControls()
@@ -164,6 +170,8 @@ function FolderItem({ folder, current, go, onRename, onDelete, onAppearance, con
       }}>
       <FolderGlyph appearance={folder} />
       <span className="workspace-folder-label"><span>{folder.name}</span>
+        {/* fork: something new since the folder was last opened (main/memories/overview.ts) */}
+        {fresh?.[folder.id] ? <i className="folder-fresh-dot" data-testid="sidebar-folder-fresh" title={`${fresh[folder.id]} new`} /> : null}
         <small data-testid="sidebar-folder-count" aria-hidden="true"><bdi dir="ltr">{folder.count > 99 ? '99+' : folder.count}</bdi></small>
       </span>
     </button>

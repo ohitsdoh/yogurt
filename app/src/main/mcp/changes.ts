@@ -25,8 +25,8 @@ export const changeTools: Tool[] = [
   tool('delete_folder', 'Deletes a folder. Its meetings stay, just no longer filed in it.', { folder }, ['folder'], true),
   tool('add_to_folder', 'Files a meeting in a folder (a meeting can be in several).', { folder, id }, ['folder', 'id']),
   tool('remove_from_folder', 'Takes a meeting out of a folder. The meeting stays.', { folder, id }, ['folder', 'id']),
-  tool('accept_folder_suggestion', "Files a meeting in the folder Yogurt suggests for it (get_meeting's suggested_folder).", { id }, ['id']),
-  tool('dismiss_folder_suggestion', 'Turns down the folder Yogurt suggests for a meeting, so it stops offering it.', { id }, ['id']),
+  tool('accept_folder_suggestion', "Files a meeting in a folder Yogurt suggests for it (get_meeting's suggested_folders): the one named, or the most likely.", { id, folder: { ...folder, description: 'One of suggested_folders; the most likely when left out' } }, ['id']),
+  tool('dismiss_folder_suggestion', 'Turns down a folder Yogurt suggests for a meeting, so it stops offering it: the one named, or all of them.', { id, folder: { ...folder, description: 'One of suggested_folders; all of them when left out' } }, ['id']),
   tool('rename_meeting', "Gives a meeting the person's own title.", { id, title: { type: 'string', description: 'At most 200 characters' } }, ['id', 'title']),
   tool('set_attendees', 'Sets who was in a meeting, replacing the list. Unedited summaries are written again with the new people.',
     { id, attendees: { type: 'array', description: `At most ${PEOPLE_MAX}`, items: { type: 'object', properties: { name: { type: 'string' }, email: { type: 'string' } }, required: ['name'] } } }, ['id', 'attendees'], true),
@@ -106,16 +106,18 @@ export function changeHandlers({ d, meetingOf, folderOf, summary, log }: Ctx): R
     },
     async accept_folder_suggestion(a) {
       const m = meetingOf(a.id)
-      const sug = s.folderSuggestion(m.id)
-      const f = !s.foldersOf(m.id).length && sug.state === 'pending' && sug.folderId ? s.folder(sug.folderId) : undefined
-      if (!f) throw new Refusal('Yogurt has no folder suggestion for this meeting. add_to_folder files it anywhere.')
+      const pending = s.pendingFolderSuggestions(m.id)
+      const named = a.folder === undefined ? undefined : folderNamed(a)
+      const f = named ? pending.find(p => p.id === named.id) : pending[0]
+      if (!f) throw new Refusal(named ? `Yogurt doesn't suggest ${JSON.stringify(named.name)} for this meeting. add_to_folder files it anywhere.` : 'Yogurt has no folder suggestion for this meeting. add_to_folder files it anywhere.')
       s.addToFolder(f.id, m.id); folders()
       return ok(summary(s.meeting(m.id)!))
     },
     async dismiss_folder_suggestion(a) {
       const m = meetingOf(a.id)
-      s.dismissFolderSuggestion(m.id); folders()
-      return 'Yogurt no longer suggests a folder for this meeting.'
+      const named = a.folder === undefined ? undefined : folderNamed(a)
+      s.dismissFolderSuggestion(m.id, named?.id); folders()
+      return named ? `Yogurt no longer suggests ${JSON.stringify(named.name)} for this meeting.` : 'Yogurt no longer suggests these folders for this meeting.'
     },
     async rename_meeting(a) {
       const m = meetingOf(a.id)

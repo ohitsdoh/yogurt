@@ -7,13 +7,14 @@ import { ActionTooltipPopup } from './ActionTooltipPopup'
 import { useSidebarPeek } from '../useSidebarPeek'
 import * as Sidebar from '@animate-ui/react/primitives/sidebar'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggle, Lightbulb } from './Icons'
+import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggle, Lightbulb, FileText } from './Icons'
 import type { MeetingView, Folder, WidgetView } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { command, keys, onMac } from '../keys'
 import { LevelBars } from './LevelBars'
 import { RecordingTime } from './RecordingTime'
 import { FoldersNav } from './FoldersNav'
+import { SuggestedFolders } from './SuggestedFolders'
 import { FinishSetup } from './FinishSetup'
 import { NotesSetup } from './NotesSetup'
 import { CornerMenu } from './CornerMenu'
@@ -40,7 +41,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
   const sidebarTransition = { duration: sidebarMotion ? 0.2 : 0, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] }
   const note = route.startsWith('/note/')
   // a saved chat (/chat/<id>) is still under Chat
-  const section = route.startsWith('/settings/') ? '/settings' : route.startsWith('/chat/') ? '/chat' : route
+  const section = route.startsWith('/settings/') ? '/settings' : route.startsWith('/chat/') ? '/chat' : route.startsWith('/doc/') ? '/docs' : route === '/decisions' || route.startsWith('/decisions/') ? '/memories' : route
   const returnToRecording = recording?.kind === 'recording' && route !== `/note/${recording.meetingId}`
   useEffect(() => {
     const dialogs = () => askOverDialogs([...document.querySelectorAll<HTMLElement>('[aria-modal="true"], [role="alertdialog"]')].map(d => d.dataset.testid))
@@ -76,13 +77,15 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
   const links = [
     { route: '', label: t('Meetings'), Icon: MeetingFile },
     { route: '/chat', label: t('Ask'), Icon: AskBubble },
-    // fork: the Brain page
-    { route: '/brain', label: 'Brain', Icon: Lightbulb },
+    // fork: the Memories page
+    { route: '/memories', label: 'Memories', Icon: Lightbulb },
+    // fork: notes (screens/Docs.tsx)
+    { route: '/docs', label: 'Notes', Icon: FileText },
   ]
   const folder = route.startsWith('/folder/') ? folders?.find((s) => route === `/folder/${s.id}`) : undefined
   const current = links.find((link) => link.route === section) ?? (route.startsWith('/folder/') ? { label: folder?.name ?? t('Folder') } : undefined)
   const label = note ? (meeting && route === `/note/${meeting.id}` ? meeting.title : t('Meeting')) : route.startsWith('/settings') ? t('Settings') : route === '/trash' ? t('Trash') : current?.label ?? t('Meetings')
-  const nav = (link: typeof links[number]) => <button key={link.route} data-testid={link.route === '' ? 'nav-home' : link.route === '/brain' ? 'nav-brain' : 'nav-chat'}
+  const nav = (link: typeof links[number]) => <button key={link.route} data-testid={link.route === '' ? 'nav-home' : link.route === '/memories' ? 'nav-memories' : link.route === '/docs' ? 'nav-docs' : 'nav-chat'}
     data-sidebar="menu-button" aria-label={link.label} className="workspace-nav" aria-current={section === link.route || link.route === '' && route === '/meetings' ? 'page' : undefined} onClick={() => navigate(link.route)}>
     <link.Icon size={16} aria-hidden="true" /><span>{link.label}</span>
   </button>
@@ -109,6 +112,8 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
         <button className="workspace-search no-drag" data-testid="search-open" aria-label={t('Search')} title={`${t('Search')} (${keys('⌘K')})`} onClick={search}><Search className="flex-none" size={16} aria-hidden="true" /><span>{t('Search')}</span><kbd>{keys('⌘K')}</kbd></button>
         <nav aria-label={t('Workspace')}>{links.map(nav)}</nav>
         <FoldersNav folders={folders} route={route} go={navigate} />
+        {/* fork: projects that keep coming up, as folders to make (SuggestedFolders.tsx) */}
+        <SuggestedFolders go={navigate} />
       </div>
       <div className="workspace-sidebar-footer">
         <FinishSetup />

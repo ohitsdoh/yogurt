@@ -634,7 +634,7 @@
   "You can get a reminder when Yogurt detects a call.": "Yogurtが通話を検出したときに通知を受け取れます。",
   "Add meetings": "ミーティングを追加",
   "Add meetings to {folder}": "{folder} に会議を追加",
-  "New note": "新規ノート",
+  "New meeting note": "新規ミーティングノート",
   "In this folder": "このフォルダに追加済み",
   "Notes and recordings started here are saved in this folder.": "ここで作成したノートや開始した録音は、このフォルダに保存されます。",
   "You can use calendar events to add meeting titles and attendees to your notes.": "カレンダーの予定から会議のタイトルと参加者をノートに追加できます。",

@@ -664,7 +664,7 @@
   "You can get a reminder when Yogurt detects a call.": "Yogurt bir görüşme algıladığında hatırlatma alabilirsiniz.",
   "Add meetings": "Toplantı ekle",
   "Add meetings to {folder}": "{folder} klasörüne toplantı ekle",
-  "New note": "Yeni not",
+  "New meeting note": "Yeni toplantı notu",
   "In this folder": "Bu klasörde",
   "Notes and recordings started here are saved in this folder.": "Burada başlattığınız notlar ve kayıtlar bu klasöre kaydedilir.",
   "You can use calendar events to add meeting titles and attendees to your notes.": "Notlara toplantı başlıklarını ve katılımcıları eklemek için takvim etkinliklerini kullanabilirsiniz.",
