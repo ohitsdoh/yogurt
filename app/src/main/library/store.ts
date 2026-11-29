@@ -242,6 +242,11 @@ export class Library {
   renameConversation(id: string, title: string) { this.db.prepare('UPDATE conversations SET title = ? WHERE id = ?').run(title, id) }
   deleteConversation(id: string) { this.db.prepare('DELETE FROM conversations WHERE id = ?').run(id) }
 
+  /** fork: each conversation's last question, in one read (Ask's list marks the ones on Claude) */
+  lastQuestions(): Map<string, string> {
+    const rows = this.db.prepare('SELECT conversation_id, question FROM conversation_turns WHERE id IN (SELECT MAX(id) FROM conversation_turns GROUP BY conversation_id)').all() as Row[]
+    return new Map(rows.map((r) => [String(r.conversation_id), String(r.question)]))
+  }
   turns(conversationId: string): TurnRow[] {
     return (this.db.prepare('SELECT * FROM conversation_turns WHERE conversation_id = ? ORDER BY id').all(conversationId) as Row[])
       .map((r) => ({ id: Number(r.id), question: String(r.question), answer: String(r.answer), stopped: Number(r.stopped) === 1, waitingModel: Number(r.waiting_model) === 1, scope: r.scope == null ? undefined : JSON.parse(String(r.scope)), sources: JSON.parse(String(r.sources)) }))

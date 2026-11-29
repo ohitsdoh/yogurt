@@ -508,7 +508,7 @@ export type ConversationView = {
   waitsForModel: boolean
 }
 /** a saved conversation in the Chat page's list */
-export type ConversationSummary = { id: string; title: string; updatedAt: number; chips: ContextTarget[]; draft: string }
+export type ConversationSummary = { id: string; title: string; updatedAt: number; chips: ContextTarget[]; draft: string; /** fork: its last question went to Claude Code */ claude?: boolean }
 
 /** enabled: in Settings. clients: apps connected now. command: the program to give an AI app */
 /** changes: AI apps may also change meetings, notes and a few settings (off unless turned on) */

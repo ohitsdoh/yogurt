@@ -2,6 +2,7 @@ import { useLayoutEffect, useState } from 'react'
 import { X } from './Icons'
 import { REWRITE_NOTE_MAX } from '../../../shared/rewriteNote'
 import { t } from '../../../shared/i18n'
+import { sendAs } from '../claudeMode'
 
 export function RegenerateForm({ active, edited, disabled, hasSummary, onClose, onSubmit }: {
   hasSummary: boolean; active: boolean; edited: boolean; disabled: boolean; onClose: () => void; onSubmit: (note: string) => void
@@ -17,6 +18,10 @@ export function RegenerateForm({ active, edited, disabled, hasSummary, onClose, 
       placeholder={t('Add a note, like shorter or in Spanish')} maxLength={REWRITE_NOTE_MAX} value={note}
       onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault() }} />
     {edited && <p id="note-rewrite-description" data-testid="note-confirm" className="summary-regenerate-warning">{t('Your edits to the summary will be replaced.')}</p>}
-    <div className="summary-regenerate-actions"><button data-testid="note-write-again-confirm" type="submit" disabled={disabled} className="workspace-button primary">{hasSummary ? t('Regenerate') : t('Generate summary')}</button></div>
+    <div className="summary-regenerate-actions">
+      {/* fork: the same, written by Claude Code instead of the local model (shared/claude.ts) */}
+      <button data-testid="note-write-again-claude" type="button" disabled={disabled} className="workspace-button regenerate-claude" onClick={() => onSubmit(sendAs(note.trim(), true))}>With Claude</button>
+      <button data-testid="note-write-again-confirm" type="submit" disabled={disabled} className="workspace-button primary">{hasSummary ? t('Regenerate') : t('Generate summary')}</button>
+    </div>
   </form>
 }

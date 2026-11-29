@@ -6,6 +6,7 @@ import { transcriptHead, transcriptText } from './notes/enhance'
 import { meetingWords, respell, spellingLine } from './vocab'
 import { aboutAsk } from './askAbout'
 import type { AskStep, ChatTurn, ChatView } from '../shared/types'
+import { claudeLane } from './claude'
 
 /**
  * Chat with one meeting: a question answered by the notes model from the meeting's transcript and notes.
@@ -206,7 +207,7 @@ export function warm(d: Deps, meetingId: string): Promise<void> {
  * onStep: what it is doing before the first words (loading the model, then reading the meeting).
  */
 export async function* ask(d: Deps, meetingId: string, question: string, history: History,
-  o: { signal?: AbortSignal; onStart?: () => void; onRestart?: () => void; onComplete?: (answer: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
+  o: { signal?: AbortSignal; /** Claude Code instead of the local model (fork) */ claude?: boolean; onStart?: () => void; onRestart?: () => void; onComplete?: (answer: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
   const buf: string[] = []
   let wake: (() => void) | undefined
   let done = false, failed: unknown
@@ -215,15 +216,15 @@ export async function* ask(d: Deps, meetingId: string, question: string, history
   // a stop ends it at once, even while it still waits in the queue (the job then does nothing when its turn comes)
   o.signal?.addEventListener('abort', () => finish(), { once: true })
 
-  d.queue.enqueue(async (stop) => {
+  ;(o.claude ? claudeLane : d.queue).enqueue(async (stop) => {
     if (o.signal?.aborted) return
     const signal = o.signal ? AbortSignal.any([stop, o.signal]) : stop
     o.onStart?.()
     try {
       const m = d.store.meeting(meetingId)
       if (!m) throw new Error('No such meeting')
-      if (d.model.needsLoad?.()) o.onStep?.({ kind: 'loading' })
-      const llm = await d.model.llm(signal)
+      if (!o.claude && d.model.needsLoad?.()) o.onStep?.({ kind: 'loading' })
+      const llm = await d.model.llm(signal, { claude: o.claude })
       const recording = m.state === 'recording'
       const { context, recent } = await prepare(d, llm, m, question, history, recording)
       if (signal.aborted) return

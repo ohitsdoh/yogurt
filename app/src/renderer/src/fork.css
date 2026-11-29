@@ -1,0 +1,30 @@
+/* Fork additions: Ask's history sidebar (AskSidebar.tsx), the Claude switch and marks (claudeMode.ts). */
+
+/* beside the send button, a small pill: outlined on the local model, filled with the accent on Claude */
+.ask-claude-switch { margin-inline:auto 8px;height:26px;padding-inline:10px;border:1px solid var(--line);border-radius:13px;font-size:12px;font-weight:500;color:var(--muted);background:transparent; }
+.ask-claude-switch:not([aria-pressed=true]):hover { background:var(--control);color:var(--ink); }
+.ask-claude-switch[aria-pressed=true] { border-color:transparent;background:var(--accent);color:#fff; }
+.ask-claude-switch[aria-pressed=true]:hover { filter:brightness(1.08); }
+.regenerate-claude { margin-inline-end:8px; }
+
+/* "Claude" beside a sidebar row's time, and after a question sent to Claude */
+.ask-history-link .ask-claude-mark { color:var(--accent);font-weight:500; }
+.ask-question .ask-claude-mark { font-size:11px;font-weight:450;color:var(--muted); }
+
+/* the sidebar measures the content area beside the app's own (collapsible) nav: named, since the Ask page is a container too */
+.workspace-content { container-name:workspace; }
+.ask-sidebar { display:none; }
+@container workspace (min-width: 960px) {
+  /* !important: over .ask-page.ask-full-thread:not(:has(.ask-landing)) { padding-inline:0 } (workspace.css) */
+  .ask-page { padding-inline-start:272px !important; }
+  .ask-page-toolbar { inset-inline-start:288px; }
+  .ask-page [data-testid=chat-recent] { display:none; }
+  .ask-sidebar { display:flex;flex-direction:column;position:absolute;z-index:3;top:60px;bottom:0;inset-inline-start:0;width:256px;padding:8px;border-inline-end:1px solid var(--line); }
+}
+.ask-sidebar-new { justify-content:flex-start;gap:6px;margin:0 0 4px;width:100%; }
+.ask-sidebar-scroll { flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain; }
+.ask-sidebar h2 { padding:8px 8px 4px;font-size:10px;line-height:14px;font-weight:500;color:var(--muted); }
+.ask-sidebar section+section { margin-top:8px; }
+.ask-sidebar .ask-history-row { height:40px; }
+.ask-sidebar .ask-history-row[aria-current] { background:var(--card); }
+.ask-sidebar .ask-history-link time { min-width:0; }

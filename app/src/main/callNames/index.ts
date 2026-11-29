@@ -2,6 +2,7 @@ import type { RecordingStart } from '../meeting'
 import type { Meeting, Store } from '../store'
 import { nameFor, othersIn, type CallSample } from './attribute'
 import { readCall, summarize, type AxWindow, type CallKind } from './parse'
+import { onlyOtherPerson } from './onlyOther'
 
 /**
  * Names from the call: while a meeting records, the call app it is in (Zoom, Teams, Meet in a browser) is read through
@@ -229,7 +230,9 @@ export function hookCallNames(p: {
       const o = { myNames: p.myNames() }
       // every line of the other side again, now that the whole call is known
       const lines = p.store.segments(m.id, { hidden: true }).filter((x) => x.track === 'them' && !s.priorLines.has(x.id))
-      const names = lines.map((x) => ({ id: x.id, speaker: nameFor(x, tl, o) }))
+      // fork: an app that can't be read (Slack): named after the meeting's one other person instead (onlyOther.ts)
+      const other = s.ids.length ? undefined : onlyOtherPerson(p.store.meeting(m.id) ?? m, o.myNames)
+      const names = lines.map((x) => ({ id: x.id, speaker: other === undefined ? nameFor(x, tl, o) : other }))
       const moved = names.filter((x, i) => x.speaker !== lines[i].speaker)
       if (moved.length) p.store.setSegmentSpeakers(moved)
       // everyone seen in the call is one of the people at the meeting

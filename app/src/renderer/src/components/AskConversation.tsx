@@ -25,6 +25,8 @@ import { AskRecordingWait } from '../askAvailability'
 import { onMac } from '../keys'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { mentionPosition, textareaMentionRect } from '../mentionPlacement'
+import { pickedFor, rememberClaude, sendAs, threadOnClaude } from '../claudeMode'
+import { viaClaude } from '../../../shared/claude'
 
 const drafts = new Map<string, string>()
 const starters = (chips: ContextTarget[], recording: boolean) => chips.length === 1 && chips[0].kind === 'meeting'
@@ -174,6 +176,10 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
   const turns = chat?.turns ?? [], last = turns.at(-1)
   const answering = last?.status === 'waiting' || last?.status === 'answering'
   const busy = recordingWait || !chat || sending || changing || answering
+  // fork: the Claude switch, kept per thread (claudeMode.ts)
+  const [pickedClaude, setPickedClaude] = useState(() => pickedFor(id))
+  const claude = pickedClaude ?? threadOnClaude(turns)
+  const pickClaude = (on: boolean) => { setPickedClaude(on); rememberClaude(id, on) }
   const unsent = (chat ? chat.firstChips === null : home || panel) && !turns.length
   const landing = home || (!panel && unsent)
   const saveText = (value: string) => {
@@ -224,7 +230,8 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
   // Sending from the box (Enter, the send button or a starter) keeps the person in it; the button turns into Stop and starters go. A disabled field would drop focus, so it is read-only while saving.
   const keepTyping = () => { const from = document.activeElement; if (from === document.body || from?.closest('.ask-box, .ask-starters')) input.current?.focus({ preventScroll: true }) }
   const submit = (q: string) => {
-    void window.yogurt.conversations.ask(id, q).then(made => {
+    if (viaClaude(q).claude) pickClaude(true)
+    void window.yogurt.conversations.ask(id, sendAs(q, claude)).then(made => {
       if (!made) throw new Error('Question was not saved')
       if (typeof made !== 'string') return
       setText(''); drafts.delete(id)
@@ -329,7 +336,7 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
         <Tooltip.Root disabled={!recordingWait}>
           <Tooltip.Trigger render={<div />} delay={180} closeOnClick={false}>
             <textarea autoFocus={panel} ref={input} id={panel ? 'meeting-question' : 'library-question'} data-testid={`${prefix}-input`} rows={1} maxLength={4000}
-              placeholder={landing ? undefined : panel ? t('Ask anything') : t('Ask about your meetings')} aria-label={panel ? t('Ask anything') : t('Ask about your meetings')} value={text} disabled={!panel && !chat} readOnly={recordingWait || sending || changing}
+              placeholder={landing ? undefined : claude ? 'Ask Claude' : panel ? t('Ask anything') : t('Ask about your meetings')} aria-label={panel ? t('Ask anything') : t('Ask about your meetings')} value={text} disabled={!panel && !chat} readOnly={recordingWait || sending || changing}
               aria-disabled={recordingWait || undefined} aria-description={waitReason}
               role="combobox" aria-autocomplete="list" aria-expanded={!!mention} aria-controls={mention ? `${prefix}-contexts` : undefined}
               aria-activedescendant={mention && selected < rowCount ? `${prefix}-context-${selected}` : undefined}
@@ -369,6 +376,9 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
+          <button type="button" data-testid={`${prefix}-claude`} className="ask-claude-switch" aria-pressed={claude}
+            title={claude ? 'Answering with Claude Code: click for the local model' : 'Answering with the local model: click for Claude Code'}
+            onClick={() => { pickClaude(!claude); input.current?.focus({ preventScroll: true }) }}>{claude ? 'Claude' : 'Local'}</button>
           {answering ? <button type="button" data-testid={`${prefix}-stop`} className="ask-toolbar-button ask-stop" aria-label={chat?.waitsForModel ? t('Cancel question') : t('Stop')} title={chat?.waitsForModel ? t('Cancel question') : t('Stop')} onClick={() => { keepTyping(); window.yogurt.conversations.stop(id) }}><Square size={10} fill="currentColor" /></button>
             : <button type="submit" data-testid={`${prefix}-send`} className="ask-toolbar-button ask-send" disabled={busy || !text.trim()} aria-label={t('Ask')}><span className="orb-material" aria-hidden="true" /><ArrowUp size={16} /></button>}
         </div>
@@ -384,9 +394,10 @@ function Turn({ turn, chat, panel, showCopy, onSource, onRetry, retryDisabled }:
   const live = turn.status === 'answering', answer = useSmoothText(turn.answer, live)
   const [copied, setCopied] = useState(false), [failed, setFailed] = useState(false)
   const prefix = panel ? 'chat' : 'chat-page'
+  const asked = viaClaude(turn.question)
   useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(timer) }, [copied])
   return <div data-testid={`${prefix}-turn`} data-status={turn.status} data-show-copy={showCopy || undefined} className="ask-turn">
-    <p className="ask-question" data-testid={`${prefix}-question`}>{turn.question}</p>
+    <p className="ask-question" data-testid={`${prefix}-question`}>{asked.text}{asked.claude && <span className="ask-claude-mark"> · Claude</span>}</p>
     {(turn.status === 'waiting' || live && !answer) && (chat.waitsForModel && turn.status === 'waiting'
       ? <NotesModelWait downloading={percent => <p role="status" className="text-sm text-muted">{t("Your question is waiting for Yogurt's AI to download.")} <span className="whitespace-nowrap">{percent}</span></p>}><p role="status" className="text-sm text-muted">{t('Getting ready to answer. Yogurt is still setting up.')}</p></NotesModelWait>
       : <p className="chat-progress" role="status">{chat.waitsForMeeting && turn.status === 'waiting' ? t('Yogurt will answer once the meeting ends.') : <><ThinkingDots /><StepText step={turn.status === 'waiting' ? undefined : turn.step} /></>}</p>)}

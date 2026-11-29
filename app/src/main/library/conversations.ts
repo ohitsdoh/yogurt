@@ -12,6 +12,9 @@ import { withoutPreamble } from '../../shared/answerPreamble'
 import { byMeeting, libraryPrompt, type History } from './prompt'
 import { citedIn, tidyCitations } from '../../shared/citations'
 import { attachContext } from '../../shared/askContext'
+import { viaClaude } from '../../shared/claude'
+import { claudeLane } from '../claude'
+import { askNotes, notesRequest } from '../askNotes'
 
 /** room kept for the tokenizer guessing low */
 const MARGIN_TOKENS = 256
@@ -64,7 +67,11 @@ export function hookConversations(p: Deps) {
     const c = p.library.conversation(id)
     return c && { id, title: c.title, chips: p.library.describe(c.chips), draftChips: p.library.describe(c.firstChips === null ? c.chips : c.draftChips), firstChips: c.firstChips === null ? null : p.library.describe(c.firstChips), draft: c.draft, turns: turns(id).map((t) => ({ ...t, sources: [...t.sources] })), waitsForMeeting: p.waitsForMeeting(), waitsForModel: p.waitsForModel() }
   }
-  const list = (): ConversationSummary[] => p.library.conversations().map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, chips: p.library.describe(c.chips), draft: c.draft }))
+  const list = (): ConversationSummary[] => {
+    // fork: claude marks the threads whose last question went to Claude Code
+    const last = p.library.lastQuestions()
+    return p.library.conversations().map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, chips: p.library.describe(c.chips), draft: c.draft, claude: viaClaude(last.get(c.id) ?? '').claude }))
+  }
   const push = (id: string) => { const v = view(id); if (v) p.send(v) }
   /** when each meeting was last read in ahead (or is being): opening it again soon after does nothing */
   const warmed = new Map<string, number>()
@@ -107,8 +114,10 @@ export function hookConversations(p: Deps) {
     if (id && !p.library.conversation(id)) throw new Error('Conversation not found')
     if (id && running.has(id)) throw new Error('An answer is already running')
     if (!question) return { id: id ?? '', done: Promise.resolve() }
+    // fork: "/claude …" sends this one question to Claude Code; the saved turn keeps the prefix, so it shows which did
+    const { claude, text: asked } = viaClaude(question)
     const cid = id ?? p.library.current([], true)
-    if (!p.library.conversation(cid)?.title) p.library.renameConversation(cid, titleOf(question))
+    if (!p.library.conversation(cid)?.title) p.library.renameConversation(cid, titleOf(asked || question))
     const conversation = p.library.conversation(cid)!
     const chips = attachContext(conversation.chips, conversation.draftChips)
     const scope = p.library.scope(chips) ?? o.scope
@@ -118,7 +127,7 @@ export function hookConversations(p: Deps) {
     while (all.at(-1)?.status === 'failed') all.pop()
     // only full answers follow on: a stopped one may be cut mid-sentence
     const done = all.filter((t) => t.status === 'done' && t.answer)
-    const history = done.map((t) => ({ question: t.question, answer: t.answer }))
+    const history = done.map((t) => ({ question: viaClaude(t.question).text, answer: t.answer }))
     const turn: ConversationTurn = resume === undefined
       ? { id: p.library.addTurn(cid, question, now(), p.waitsForModel()), question, answer: '', status: 'waiting', sources: [], scope: p.library.describe(chips) }
       : all.find(t => t.id === resume)!
@@ -138,28 +147,29 @@ export function hookConversations(p: Deps) {
     }
     let written = '', completed: string | undefined
     const job = single ? (async () => {
-      for await (const text of askMeeting(p, single, question, history, {
-        signal: ac.signal,
+      // fork: "add … to my notes" edits that meeting's own notes instead of answering (askNotes.ts)
+      for await (const text of (notesRequest(asked, single) ? askNotes : askMeeting)(p, single, asked, history, {
+        signal: ac.signal, claude,
         onStart: () => { p.library.startTurn(turn.id); turn.status = 'answering'; later() },
         onStep: (step) => { turn.step = step; later() },
         onRestart: () => { written = ''; completed = undefined; turn.answer = ''; turn.status = 'waiting'; turn.step = undefined; later() },
         onComplete: answer => { completed = answer },
       })) { written += text; turn.answer = withoutPreamble(written, { streaming: true }); later() }
-    })() : p.queue.enqueue(async (stop) => {
+    })() : (claude ? claudeLane : p.queue).enqueue(async (stop) => {
       if (ac.signal.aborted) return
       const signal = AbortSignal.any([stop, ac.signal])
       p.library.startTurn(turn.id)
       turn.status = 'answering'; turn.step = { kind: 'searching' }; later()
       try {
-        const got = await retrieve(p, question, { now: now(), scope, context: done.at(-1)?.question, follow: followOn(done.at(-1)) })
-        if (p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
-        const llm = await p.model.llm(signal)
+        const got = await retrieve(p, asked, { now: now(), scope, context: history.at(-1)?.question, follow: followOn(done.at(-1)) })
+        if (!claude && p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
+        const llm = await p.model.llm(signal, { claude })
         // the names of every meeting found, spelled right
         const words = got.items.map((i) => p.store.meeting(i.meetingId)).filter((m) => !!m).map((m) => meetingWords(m))
         // the person's jargon too, found meetings or none
         const { jargon } = meetingWords({ title: '', titleSource: 'generic', attendees: [] })
         const spelling = spellingLine({ title: '', names: words.flatMap((w) => w.names), companies: words.flatMap((w) => w.companies), ...(jargon ? { jargon } : {}) })
-        const fitted = await fit(llm, got.items, question, history, spelling)
+        const fitted = await fit(llm, got.items, asked, history, spelling)
         const items = byMeeting(fitted.items), recent = fitted.history
         turn.sources = items.map((i, k): LibrarySource => {
           const source: LibrarySource = { n: k + 1, meetingId: i.meetingId, title: i.title, startedAt: i.startedAt, atMs: i.atMs, excerpt: i.text }
@@ -176,7 +186,7 @@ export function hookConversations(p: Deps) {
         // the sources go out at once, so citations become links as they are written
         if (!over) flush()
         if (signal.aborted) return
-        const answer = await llm.chat(libraryPrompt({ items, question, history: recent, now: now(), spelling }), (t) => {
+        const answer = await llm.chat(libraryPrompt({ items, question: asked, history: recent, now: now(), spelling }), (t) => {
           if (signal.aborted) return
           written += t; turn.answer = withoutPreamble(written, { streaming: true }); later()
         }, { maxTokens: ANSWER_TOKENS })

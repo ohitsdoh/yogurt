@@ -2,6 +2,7 @@ import { CONTEXT, MIN_CONTEXT, type EngineMessage } from '../../shared/engine-pr
 import { GraphicsFullError, GraphicsGaveUpError, type Engine } from '../engine'
 import type { Llm } from './enhance'
 import { readInSteps } from './readAhead'
+import { claudeLlm } from '../claude'
 
 /**
  * How much of what the model holds a new prompt still starts with, for the log: a long meeting's notes start within
@@ -66,8 +67,9 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
   const load = () => again(ensure)
 
   return {
-    /** the model, loaded; a stopped job's signal stops what it is writing */
-    async llm(signal?: AbortSignal): Promise<Llm> {
+    /** the model, loaded; a stopped job's signal stops what it is writing. claude: Claude Code instead (fork), nothing loaded */
+    async llm(signal?: AbortSignal, via?: { claude?: boolean }): Promise<Llm> {
+      if (via?.claude) return claudeLlm(signal)
       const m = await load()
       return {
         contextSize: m.contextSize,

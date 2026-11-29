@@ -8,6 +8,10 @@ import { loadSettings, updateSettings } from './settings'
 /** A designated requirement includes the bundle ID and signer, but no install path or build version. */
 export function notificationIdentity(output: string): string | null {
   const requirement = output.match(/^designated => .+$/m)?.[0].trim()
+  // fork: a build signed ad hoc on this Mac (scripts/local-mac.sh) has only its hash; macOS still lets it notify
+  // (codesign prints it as an implied requirement: "# designated => cdhash H\"…\"")
+  const adHoc = output.match(/^# (designated => cdhash H"[0-9a-f]+")$/im)?.[1]
+  if (adHoc) return adHoc
   return requirement && /identifier "[^"]+"/.test(requirement) && /certificate |anchor |cdhash /.test(requirement) ? requirement : null
 }
 

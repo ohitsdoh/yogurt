@@ -65,7 +65,9 @@ import { hookMics } from './mics'
 import { activeCapture, audioHelperPath, hookCapture, joinParts, onCaptureStart, onRecordingEvent, prepareAppend, recordingFinished, recordingPaused, recordingSettled, rejoinInterrupted, setMicMuted, setRecordingPaused, settleRecording, tell, type WarnCode } from './capture'
 import { createWidget } from './widget'
 import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, releaseIdleSpeech, transcriptFinished, transcriptOpen, transcriptPartials } from './asr'
-import { hookCallNames, type Watch } from './callNames'
+import { hookCallNames, watchIds, type Watch } from './callNames'
+import { hookOtherSide } from './callNames/onlyOther'
+import { setNotesSaver } from './askNotes'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
 import { setJargon, setOwnerName } from './vocab'
@@ -690,6 +692,9 @@ app.whenReady().then(() => {
     onStart: onMeetingStart, onStop: onMeetingStop, onCapture: onCaptureStart, onBind: onMeetingBound, micPids: (app) => micPidsNow(app),
   })
   if (process.platform === 'darwin' || process.platform === 'win32') callWindowOf = (id) => callNames.callWindow(id)
+  // fork: a call in an app that can't be read (Slack) is named after its one other person (callNames/onlyOther.ts)
+  hookOtherSide({ store, readable: (app) => watchIds(app).length > 0, myNames: () => [me(), macName()], onChange: onMeetingChange, settingsFile,
+    changed: (id) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id) } })
   if (process.platform === 'darwin' || process.platform === 'win32') lookForCallOf = (app, back) => callNames.lookForCall(app, back)
   // Windows and Linux: whisper left the graphics card in a meeting, so the speed check (timed with it) runs again next start
   onWhisperGpuOff(() => speedStore(speedFile()).forget())
@@ -1006,6 +1011,8 @@ app.whenReady().then(() => {
     credit: () => includesRecordingCredit(loadSettings(settingsFile)), busy: (id) => ['waiting', 'writing'].includes(notes.view(id).status) })
   // AI apps change things only through the functions behind the app's own buttons
   const noteSaved = (id: string, r: ReturnType<typeof notes.replace>) => { if (r === 'saved') win?.webContents.send('meetings:changed'); return r }
+  // fork: Ask edits My notes when asked to (askNotes.ts), saved the way the iPhone's are, so an open note takes them
+  setNotesSaver((id, md) => { const r = notes.phoneMine(id, md); return r.status === 'saved' ? noteSaved(id, 'saved') : r.reason === 'too-long' ? 'too-long' : 'failed' })
   void hookMcp({
     store, profile: userDataDir(), me, version: app.getVersion(),
     enabled: () => !!loadSettings(settingsFile).aiApps, setEnabled: (on) => { updateSettings(settingsFile, { aiApps: on || undefined }) },

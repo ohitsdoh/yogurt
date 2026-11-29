@@ -13,6 +13,7 @@ import { StartRecording } from '../components/StartRecording'
 import { Loading } from '../components/Loading'
 import { LoadingContent } from '../components/LoadingContent'
 import { ScrollFade } from '../components/ScrollFade'
+import { AskSidebar } from '../components/AskSidebar'
 
 export function ChatPage({ id, go, openSource }: { id: string | null; go: (route: string) => void; openSource: (s: LibrarySource, match?: string) => void }) {
   const [list, setList] = useState<ConversationSummary[]>()
@@ -79,6 +80,8 @@ export function ChatPage({ id, go, openSource }: { id: string | null; go: (route
     return new Intl.RelativeTimeFormat(language(), { numeric: 'auto' }).format(-Math.floor(minutes / (unit === 'minute' ? 1 : unit === 'hour' ? 60 : 1440)), unit)
   }
   return <div ref={page} data-testid="chat-page" className={`chat-page ask-page${id ? ' ask-full-thread' : ' ask-home'}`}>
+    {/* fork: past conversations down the side (AskSidebar.tsx) */}
+    <AskSidebar list={list} failed={listFailed} selected={selected} relative={relative} onOpen={open} onNew={back} onEdit={setEditing} onDeleted={deleted} />
     {!id && <StartRecording />}
     <div className="ask-page-toolbar">
       {id && <button className="ghost-btn ask-back" onClick={back}><ArrowLeft size={14} aria-hidden="true" />{t('Ask')}</button>}

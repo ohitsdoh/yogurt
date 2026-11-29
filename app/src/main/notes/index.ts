@@ -5,6 +5,7 @@ import type { NoteSaveResult, NoteSide, NoteStatus, NoteView } from '../../share
 import { cleanTitle, enhance, languageName, titlePrompt, type Llm, type PartSummary } from './enhance'
 import { meetingWords } from '../vocab'
 import type { Queue } from './queue'
+import { viaClaude } from '../../shared/claude'
 
 /** The notes wait for the transcript and the names from the call, but never longer than this for the names */
 export const NAMES_WAIT_MS = 60_000
@@ -120,7 +121,9 @@ export function hookNotes(p: {
    * quiet: written again for new people, out of sight. The notes on screen stay as they are until the new ones are done,
    * then change all at once (never if the person edited them meanwhile).
    */
-  const write = async (id: string, signal: AbortSignal, quiet = false, note?: string) => {
+  const write = async (id: string, signal: AbortSignal, quiet = false, asked?: string) => {
+    // fork: "/claude …" as the note: Claude Code writes these notes (and their title), the rest is the note
+    const { claude, text: note } = viaClaude(asked ?? '')
     const m = p.store.meeting(id)
     if (!m || m.state === 'recording' || resuming.has(id)) return
     const was = currentNotes(id)
@@ -138,8 +141,8 @@ export function hookNotes(p: {
     const flush = () => { timer = undefined; last = Date.now(); if (!signal.aborted) set(id, 'writing', draft.replace(/\n[ \t]*(?=\n)/g, '')) }
     try {
       console.info('NOTES', `writing the notes of ${id}`)
-      if (!quiet && p.showLoading && p.model.needsLoad?.()) set(id, 'waiting', '', undefined, 'loading')
-      const llm = await p.model.llm(signal)
+      if (!quiet && !claude && p.showLoading && p.model.needsLoad?.()) set(id, 'waiting', '', undefined, 'loading')
+      const llm = await p.model.llm(signal, { claude })
       signal.throwIfAborted()
       if (!quiet && live.get(id)?.step) set(id, 'waiting')
       // a generic title (or one made from earlier notes) gets one from these notes; theirs or the calendar's never
@@ -162,7 +165,7 @@ export function hookNotes(p: {
         p.store.setNotes(id, { enhanced: md, edited: false })
         p.store.setWrittenWith(id, used.stamp)
         p.send({ ...view(id), rewrittenFrom: was.enhanced ?? '' })
-        queueTitle(id, askTitle, m.attendees)
+        queueTitle(id, askTitle, m.attendees, claude)
         p.summarized?.(id)
         return
       }
@@ -171,7 +174,7 @@ export function hookNotes(p: {
       p.store.setNotes(id, { enhanced: md, edited: false })
       p.store.setWrittenWith(id, used.stamp)
       finish(m, 'done')
-      queueTitle(id, askTitle, m.attendees)
+      queueTitle(id, askTitle, m.attendees, claude)
       p.summarized?.(id)
     } catch (e) {
       if (timer) clearTimeout(timer)
@@ -188,7 +191,7 @@ export function hookNotes(p: {
    * A title from the notes just saved, for a meeting whose title is generic (or was made from earlier notes): a job of
    * its own, so one stopped for a recording asks again later and never writes the notes again.
    */
-  const queueTitle = (id: string, ask?: (llm: Llm) => Promise<string>, people = p.store.meeting(id)?.attendees) => {
+  const queueTitle = (id: string, ask?: (llm: Llm) => Promise<string>, people = p.store.meeting(id)?.attendees, claude?: boolean) => {
     const current = () => {
       const m = p.store.meeting(id)
       return m && !resuming.has(id) && m.state !== 'recording' && (m.titleSource === 'auto' || (ask && m.titleSource === 'generic'))
@@ -196,7 +199,7 @@ export function hookNotes(p: {
     }
     void p.queue.enqueue(async (signal) => {
       if (!current()) return
-      const llm = await p.model.llm(signal), m = current()
+      const llm = await p.model.llm(signal, { claude }), m = current()
       if (!m || signal.aborted) return
       const me = p.me?.() ?? ''
       const n = currentNotes(id)

@@ -37,6 +37,13 @@ it('uses the bundle and signing requirement, excluding the install path', () => 
   expect(notificationIdentity('designated => identifier "so.yogurt.app"')).toBeNull()
 })
 
+it('fork: accepts an ad hoc signature (its hash alone)', () => {
+  const adHoc = 'designated => cdhash H"083e9b2ebe3de2ed8c80a6792a3fba8d05cc848f"'
+  // as codesign -d -r- prints it on stdout for an ad hoc app
+  expect(notificationIdentity(`# ${adHoc}\n`)).toBe(adHoc)
+  expect(notificationIdentity('# designated => cdhash H"zz"\n')).toBeNull()
+})
+
 it('ignores a migrated legacy flag and records only a confirmed post for this identity', async () => {
   const { path, permission } = rig()
   saveSettings(path, { notificationsAsked: true, notificationsAskedFor: [review], myName: 'Test' })
