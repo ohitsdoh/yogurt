@@ -52,12 +52,16 @@ describe('hookBrain', () => {
     const embedder = { ready: () => true, model: () => 'toy@7', query: async (q: string) => vec(q), docs: async (items: Array<{ title: string; text: string }>) => items.map((i) => vec(`${i.title} ${i.text}`)) }
     const queue = { enqueue: async (job: (s: AbortSignal) => Promise<void>) => job(new AbortController().signal) }
     const changed = vi.fn()
-    const brain = hookBrain({ store, queue, model: { llm: async () => llm as never }, embedder, me: () => 'Dan Oh', changed })
+    const brain = hookBrain({ store, library, queue, model: { llm: async () => llm as never }, embedder, me: () => 'Dan Oh', changed })
     return { store, library, brain, prompts, m, changed }
   }
 
-  it('learns from a finished meeting once, and again only when its notes change', async () => {
+  it('learns from a finished meeting once it settled, and again only when its notes change', async () => {
     const s = setup('person | Adam Gareau | Adam Gareau runs onboarding.\nproject | Beta | The beta ships Friday.')
+    // first seen: it waits a sweep in case it is still being edited
+    await s.brain.sweep()
+    expect(s.prompts).toHaveLength(0)
+    expect(s.brain.pending()).toBe(1)
     await s.brain.sweep()
     expect(s.brain.facts().map((f) => f.text).sort()).toEqual(['Adam Gareau runs onboarding.', 'The beta ships Friday.'])
     expect(s.brain.facts()[0].sources[0]).toMatchObject({ type: 'meeting', id: s.m.id, title: 'Slack call w Adam' })
@@ -66,13 +70,16 @@ describe('hookBrain', () => {
     await s.brain.sweep()
     expect(s.prompts).toHaveLength(1)
     s.store.setNotes(s.m.id, { mine: 'Adam prefers Slack' })
+    await s.brain.sweep()
     expect(s.brain.pending()).toBe(1)
+    await s.brain.sweep()
+    expect(s.prompts).toHaveLength(2)
   })
 
   it('a fact it already knows gets one more source instead of a copy, and an edit is never written over', async () => {
     const s = setup('person | Adam Gareau | Adam Gareau runs onboarding.')
     const id = s.brain.add({ kind: 'person', subject: 'Adam Gareau', text: 'Adam runs onboarding for new customers.' })
-    await s.brain.sweep()
+    await s.brain.sweep(true)
     expect(s.brain.facts()).toHaveLength(1)
     expect(s.brain.facts()[0].sources.map((x) => x.type)).toEqual(['you', 'meeting'])
     // the model is shown what is known, with its number, and asked to update it: the person's edit stands
@@ -85,7 +92,7 @@ describe('hookBrain', () => {
     const cid = s.library.current([], true)
     const turn = s.library.addTurn(cid, "/claude I'm preparing the pricing deck, what should be in it?", Date.now(), false)
     s.library.setTurn(turn, 'A price per seat, and the onboarding plan.', false, [])
-    await s.brain.sweep()
+    await s.brain.sweep(true)
     expect(s.prompts[0]).toContain("I'm preparing the pricing deck")
     expect(s.prompts[0]).not.toContain('/claude')
     expect(s.brain.facts()[0]).toMatchObject({ kind: 'me', text: 'Dan is preparing the pricing deck.' })
@@ -107,7 +114,7 @@ describe('hookBrain', () => {
     expect(brainRequest('remember that Adam prefers tea')).toBe('remember')
     expect(brainRequest('forget about the tea')).toBe('forget')
     expect(brainRequest('do you remember what Adam said?')).toBeNull()
-    const run = async (q: string) => { let out = ''; for await (const t of askBrain(null, '', q, [])) out += t; return out }
+    const run = async (q: string) => { let out = ''; for await (const t of askBrain(null as never, '', q, [])) out += t; return out }
     expect(await run('remember that Adam prefers tea')).toContain("I'll remember that")
     expect(s.brain.facts()[0]).toMatchObject({ text: 'Adam prefers tea.', sources: [{ type: 'you' }] })
     expect(await run('forget that Adam likes tea')).toContain('Forgot: Adam prefers tea.')

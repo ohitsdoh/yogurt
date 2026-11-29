@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { KINDS, type BrainView, type Fact, type Kind } from '../../../shared/brain'
 import { t } from '../../../shared/i18n'
 import { Lightbulb, Pencil, Plus, Search, Trash2 } from '../components/Icons'
+import { dayLabel } from '../dates'
+import { LibraryEmpty } from './Home'
 import '../fork.css'
 
 /**
@@ -9,8 +11,7 @@ import '../fork.css'
  * kind, with where each fact came from; edit, delete or add any of it, and learn it all again (with Claude, for a
  * sharper pass).
  */
-const LABELS: Record<Kind, string> = { me: 'About you', person: 'People', project: 'Projects', decision: 'Decisions', commitment: 'Commitments', other: 'Other' }
-const day = (ms: number) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+const LABELS: Record<Kind, string> = { me: 'About you', person: t('People'), project: 'Projects', decision: 'Decisions', commitment: 'Commitments', other: t('Other') }
 
 export function BrainPage({ go }: { go: (route: string) => void }) {
   const [view, setView] = useState<BrainView>()
@@ -48,7 +49,8 @@ export function BrainPage({ go }: { go: (route: string) => void }) {
       {adding && <FactForm value={adding} onCancel={() => setAdding(undefined)}
         onSave={(f) => { void window.yogurt.brain.add(f); setAdding(undefined) }} />}
 
-      {view && !view.facts.length && <p className="brain-empty">Nothing yet. The brain learns from each meeting once its summary is written, and from what you tell it in Ask ("remember that …").</p>}
+      {view && !view.facts.length && <LibraryEmpty testId="brain-empty" icon={<Lightbulb size={28} aria-hidden="true" />} title="Nothing learned yet"
+        description={'The brain learns from each meeting once its summary is written, and from what you tell it in Ask ("remember that …").'} />}
       {KINDS.map((kind) => {
         const facts = shown.filter((f) => f.kind === kind)
         return facts.length > 0 && <section key={kind} className="brain-group"><h2>{LABELS[kind]}</h2>
@@ -68,7 +70,7 @@ function FactRow({ fact, go }: { fact: Fact; go: (route: string) => void }) {
       <p className="brain-sources">{fact.sources.map((s, i) => <span key={i}>
         {s.type === 'you' ? <span>You told it</span>
           : <button type="button" className="text-action" onClick={() => go(s.type === 'meeting' ? `/note/${s.id}` : `/chat/${s.id}`)}>{s.title}</button>}
-        {' '}<span className="brain-day">{day(s.at)}</span>
+        {' '}<span className="brain-day">{dayLabel(s.at)}</span>
       </span>)}{fact.edited && <span className="brain-day">edited</span>}</p>
     </div>
     <div className="row-swap-actions brain-fact-actions">
@@ -79,7 +81,7 @@ function FactRow({ fact, go }: { fact: Fact; go: (route: string) => void }) {
 }
 
 function FactForm({ value, onSave, onCancel }: { value: { kind: Kind; subject: string; text: string }; onSave: (f: { kind: Kind; subject: string; text: string }) => void; onCancel: () => void }) {
-  const [f, setF] = useState({ kind: value.kind, subject: value.subject, text: value.text })
+  const [f, setF] = useState(value)
   return <form className="brain-form" onSubmit={(e) => { e.preventDefault(); if (f.text.trim()) onSave(f) }} onKeyDown={(e) => { if (e.key === 'Escape') onCancel() }}>
     <select aria-label="Kind" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as Kind })}>{KINDS.map((k) => <option key={k} value={k}>{LABELS[k]}</option>)}</select>
     {f.kind !== 'me' && <input aria-label="About" placeholder="About (a person, a project…)" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />}

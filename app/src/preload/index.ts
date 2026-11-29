@@ -184,7 +184,7 @@ const api: YogurtApi = {
   },
   conversations: {
     waitsForMeeting: () => ipcRenderer.invoke('conversations:waits-for-meeting'),
-    rewind: (id, turnId) => ipcRenderer.invoke('conversations:rewind', id, turnId),
+    rewind: (id, turnId, question) => ipcRenderer.invoke('conversations:rewind', id, turnId, question),
     onRecordingWait: cb => {
       const on = (_e: unknown, waiting: boolean) => cb(waiting)
       ipcRenderer.on('conversations:recording-wait', on)

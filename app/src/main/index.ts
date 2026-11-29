@@ -804,7 +804,9 @@ app.whenReady().then(() => {
   const library = new Library(store.db)
   const indexer = createIndexer({ store, library, embedder, queue })
   // fork: the brain, learning from meetings and Ask threads (brain/), and its page's calls
-  hookBrainIpc(ipcMain, hookBrain({ store, queue, model, embedder, me, changed: () => win?.webContents.send('brain:changed') }))
+  const brain = hookBrain({ store, library, queue, model, embedder, me, changed: () => win?.webContents.send('brain:changed') })
+  brain.start()
+  hookBrainIpc(ipcMain, brain)
   indexerRef = indexer
   setup.onEmbedModel(() => void indexer.schedule())
   onMeetingStart(() => queue.recordingChanged())
@@ -986,7 +988,8 @@ app.whenReady().then(() => {
   })
   ipcMain.on('conversations:stop', (_e, id: unknown) => { if (isId(id)) conversations.stop(id) })
   // fork: editing a question in Ask rewinds the thread to before it
-  ipcMain.handle('conversations:rewind', (_e, id: unknown, turnId: unknown) => isId(id) && Number.isInteger(turnId) ? conversations.rewind(id, turnId as number) : false)
+  ipcMain.handle('conversations:rewind', (_e, id: unknown, turnId: unknown, q: unknown) =>
+    isId(id) && Number.isInteger(turnId) && typeof q === 'string' && !askUnavailable() ? conversations.rewind(id, turnId as number, q) : false)
   ipcMain.on('conversations:warm', (_e, id: unknown) => { if (isId(id)) conversations.warm(id) })
   ipcMain.handle('conversations:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') conversations.rename(id, title) })
   ipcMain.handle('conversations:delete', (_e, id: unknown) => { if (isId(id)) conversations.remove(id) })

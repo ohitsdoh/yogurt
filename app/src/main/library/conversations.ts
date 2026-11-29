@@ -151,11 +151,10 @@ export function hookConversations(p: Deps) {
     // fork: "remember …" / "forget …" tell the brain (brain/ask.ts); "add … to my notes" edits that meeting's notes
     // (askNotes.ts); any other question gets what the brain knows that bears on it
     const special = brainRequest(asked) ? askBrain : single && notesRequest(asked, single) ? askNotes : undefined
-    const recall = () => brainNow()?.recall(asked).catch(() => '') ?? Promise.resolve('')
+    const recall = () => brainNow()?.recall(asked) ?? Promise.resolve('')
     const job = single || special ? (async () => {
-      const brain = special ? '' : await recall()
-      for await (const text of ((special ?? askMeeting) as typeof askMeeting)(p, single ?? '', asked, history, {
-        signal: ac.signal, claude, brain,
+      for await (const text of (special ?? askMeeting)(p, single ?? '', asked, history, {
+        signal: ac.signal, claude, brain: special ? undefined : recall,
         onStart: () => { p.library.startTurn(turn.id); turn.status = 'answering'; later() },
         onStep: (step) => { turn.step = step; later() },
         onRestart: () => { written = ''; completed = undefined; turn.answer = ''; turn.status = 'waiting'; turn.step = undefined; later() },
@@ -262,14 +261,18 @@ export function hookConversations(p: Deps) {
       for (const [cid, ac] of running) if (p.library.scope(p.library.conversation(cid)?.chips ?? [])?.includes(id)) ac.abort()
     },
     stop(id: string) { running.get(id)?.abort() },
-    /** fork: back to before this turn: it and every later one go, so it can be asked again edited (not while answering) */
-    rewind(id: string, turnId: number): boolean {
+    /**
+     * fork: back to before this turn (it and every later one go) and the edited question asked in its place, at once,
+     * so a rewind never ends without its question. Not while an answer is being written.
+     */
+    rewind(id: string, turnId: number, question: string): boolean {
       const all = turns(id), at = all.findIndex((t) => t.id === turnId)
-      if (at === -1 || running.has(id)) return false
+      if (at === -1 || running.has(id) || !question.trim()) return false
+      const first = all[0].question
       for (const t of all.splice(at)) p.library.deleteTurn(t.id)
-      // from its first question: named again after the edited one
-      if (at === 0) p.library.renameConversation(id, '')
-      p.sendList(list()); push(id)
+      // named after the question it started with (not by the person): named again after the edited one
+      if (at === 0 && p.library.conversation(id)?.title === titleOf(viaClaude(first).text || first)) p.library.renameConversation(id, '')
+      ask(id, question)
       return true
     },
     rename(id: string, raw: string) {

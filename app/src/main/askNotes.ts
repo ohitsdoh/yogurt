@@ -1,8 +1,4 @@
-import type { NotesModel } from './notes/model'
-import type { Queue } from './notes/queue'
-import type { Store } from './store'
-import type { AskStep } from '../shared/types'
-import { chatContext, type History } from './chat'
+import { chatContext, type ask } from './chat'
 import { fenceMd, isDiagram, splitFences } from '../shared/fence'
 import { claudeLane } from './claude'
 
@@ -52,11 +48,8 @@ const prompts = {
 /** a model's answer as notes: without the code fence some wrap Markdown in */
 const asNotes = (text: string) => text.trim().replace(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/i, '$1').trim()
 
-type Deps = { store: Pick<Store, 'meeting' | 'notes' | 'segments'>; queue: Pick<Queue, 'enqueue'>; model: Pick<NotesModel, 'llm'> }
-
-/** shaped like chat.ts's ask(), so Ask runs it in place of an answer; yields what it did, once */
-export async function* askNotes(d: Deps, meetingId: string, request: string, history: History,
-  o: { signal?: AbortSignal; claude?: boolean; onStart?: () => void; onComplete?: (answer: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
+/** typed as chat.ts's ask(), so Ask runs it in place of an answer; yields what it did, once */
+export const askNotes: typeof ask = async function* (d, meetingId, request, history, o = {}) {
   let reply = ''
   await (o.claude ? claudeLane : d.queue).enqueue(async (stop) => {
     if (o.signal?.aborted) return

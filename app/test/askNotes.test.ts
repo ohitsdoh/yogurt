@@ -31,7 +31,7 @@ describe('askNotes', () => {
     setNotesSaver((_id, md) => { if (result === 'saved') { saved.push(md); notes = md } return result })
     const meeting = { id: 'm1', title: 'Pricing', attendees: [], state: 'done' }
     const d = {
-      store: { meeting: () => meeting as never, notes: () => ({ mine: notes, enhanced: null, edited: false }) as never, segments: () => [] },
+      store: { meeting: () => meeting as never, notes: () => ({ mine: notes, enhanced: null, edited: false }) as never, segments: () => [], segmentHits: () => [] },
       queue: { enqueue: async (job: (s: AbortSignal) => Promise<void>) => job(new AbortController().signal) },
       model: { llm: async () => ({ contextSize: 16000, count: async (t: string[]) => t.map(() => 1), chat: async () => answer }) as never },
     }

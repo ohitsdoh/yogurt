@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { viaClaude } from '../src/shared/claude'
-import { claudeLlm, openUp } from '../src/main/claude'
+import { OPEN_UP, claudeLlm, openUp } from '../src/main/claude'
 import { chatPrompt } from '../src/main/chat'
 import { libraryHead } from '../src/main/library/prompt'
 
@@ -88,12 +88,13 @@ describe('claudeLlm', () => {
 describe('openUp', () => {
   // Yogurt's own Ask rules for the local model: if upstream rewords them, openUp stops matching, and this says so
   const chat = chatPrompt({ context: 'ctx', question: 'q', history: [], recording: false })
-  it('finds the meeting-only rules in both Ask prompts and lets Claude go past the meeting', () => {
+  it('finds every rule it opens up in the Ask prompts', () => {
+    for (const [strict] of OPEN_UP) expect(chat + '\n' + libraryHead).toContain(strict)
+  })
+  it('lets Claude go past the meeting', () => {
     for (const prompt of [chat, libraryHead]) {
-      expect(prompt).toMatch(/- Use only what/)
       const open = openUp(prompt)
-      expect(open).not.toMatch(/- Use only what/)
-      expect(open).not.toContain('a sentence or two')
+      for (const [strict] of OPEN_UP) expect(open).not.toContain(strict)
       expect(open).toContain('search the web')
     }
   })

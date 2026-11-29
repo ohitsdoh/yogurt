@@ -44,7 +44,9 @@ const CONTEXT = [
  * or two. Claude answering a question (with the web) starts from the meeting but may go past it, as Claude Code would.
  * These are Yogurt's own lines (chat.ts, library/prompt.ts; test/claude.test.ts checks they are still there).
  */
-const OPEN_UP: Array<[string, string]> = [
+export const OPEN_UP: Array<[string, string]> = [
+  // askAbout.ts, in both Ask prompts
+  ["You can't join calls, browse the web or change settings.", "You can't join calls or change settings, but you can search the web."],
   ['- Use only what was said in the meeting and what is in the notes. If the answer is not there, say so in a sentence. Never make anything up.',
     '- Start from what was said in the meeting and what is in the notes. When the question goes beyond them, use your own knowledge and search the web, and say plainly which parts are not from the meeting. Never make anything up.'],
   ['- Use only what is in these parts of their meetings. Never make anything up.',
@@ -60,7 +62,8 @@ export const openUp = (prompt: string): string => OPEN_UP.reduce((p, [strict, op
 const WEB = 'WebSearch,WebFetch'
 /**
  * A web answer's turns are held back this far before they show: a turn that turns out to call a tool ("Let me search
- * for that.") is dropped, so only the answer itself streams, and nothing jumps when it is done.
+ * for that.") is dropped, so only the answer itself streams. One that says more than this before its tool call has
+ * shown already; the final result then replaces it.
  */
 const HOLD_CHARS = 240
 
@@ -127,8 +130,8 @@ async function claudeChat(prompt: string, onToken: (text: string) => void, signa
       text += t
       if (!signal?.aborted) onToken(t)
     }
-    /** everything written that is the answer: what was shown, and the turn held back unless it called a tool */
-    const written = () => text + (tool ? '' : held)
+    /** everything written that is the answer: what was shown, and the turn held back (always empty once it calls a tool) */
+    const written = () => text + held
     const finish = (fn: () => void) => { if (settled) return; settled = true; clearTimeout(timer); signal?.removeEventListener('abort', onAbort); fn() }
     const onAbort = () => { child.kill('SIGTERM'); finish(() => resolve(written())) }
     signal?.addEventListener('abort', onAbort, { once: true })
@@ -145,7 +148,7 @@ async function claudeChat(prompt: string, onToken: (text: string) => void, signa
         if (tool) return
         if (live) show(e.delta.text)
         else if ((held += e.delta.text).length > HOLD_CHARS) { show(held); held = ''; live = true }
-      } else if (e?.type === 'message_stop') { if (!tool) show(held); held = '' }
+      } else if (e?.type === 'message_stop') { show(held); held = '' }
       else if (o.type === 'result') {
         if (o.is_error) error = typeof o.result === 'string' && o.result ? o.result : o.subtype ?? 'error'
         else if (typeof o.result === 'string') result = o.result

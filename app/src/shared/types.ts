@@ -257,8 +257,8 @@ export type YogurtApi = {
     onChange(cb: () => void): () => void
   }
   conversations: {
-    /** fork: removes this turn and every later one (false while an answer is being written) */
-    rewind(id: string, turnId: number): Promise<boolean>
+    /** fork: removes this turn and every later one and asks the question in its place (false while an answer is being written) */
+    rewind(id: string, turnId: number, question: string): Promise<boolean>
     waitsForMeeting(): Promise<boolean>
     onRecordingWait(cb: (waiting: boolean) => void): () => void
     /** newest first */

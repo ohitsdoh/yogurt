@@ -208,7 +208,7 @@ export function warm(d: Deps, meetingId: string): Promise<void> {
  * onStep: what it is doing before the first words (loading the model, then reading the meeting).
  */
 export async function* ask(d: Deps, meetingId: string, question: string, history: History,
-  o: { signal?: AbortSignal; /** Claude Code instead of the local model (fork) */ claude?: boolean; /** fork: what the brain knows */ brain?: string; onStart?: () => void; onRestart?: () => void; onComplete?: (answer: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
+  o: { signal?: AbortSignal; /** Claude Code instead of the local model (fork) */ claude?: boolean; /** fork: what the brain knows, looked up once the job runs (queued, a learning job gives way) */ brain?: () => Promise<string>; onStart?: () => void; onRestart?: () => void; onComplete?: (answer: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
   const buf: string[] = []
   let wake: (() => void) | undefined
   let done = false, failed: unknown
@@ -227,11 +227,12 @@ export async function* ask(d: Deps, meetingId: string, question: string, history
       if (!o.claude && d.model.needsLoad?.()) o.onStep?.({ kind: 'loading' })
       const llm = await d.model.llm(signal, { claude: o.claude, web: true })
       const recording = m.state === 'recording'
-      const { context, recent } = await prepare(d, llm, m, question, history, recording, o.brain)
+      const brain = await o.brain?.()
+      const { context, recent } = await prepare(d, llm, m, question, history, recording, brain)
       if (signal.aborted) return
       o.onStep?.({ kind: 'reading', title: m.title })
       // the engine ends an answer it is told to stop and returns what it had (no error)
-      const answer = await llm.chat(chatPrompt({ context, question, history: recent, recording, brain: o.brain }), (t) => { if (!signal.aborted) push(t) }, { maxTokens: ANSWER_TOKENS })
+      const answer = await llm.chat(chatPrompt({ context, question, history: recent, recording, brain }), (t) => { if (!signal.aborted) push(t) }, { maxTokens: ANSWER_TOKENS })
       if (!signal.aborted) o.onComplete?.(answer)
     } catch (e) {
       // stopped by the person: what was written stands
