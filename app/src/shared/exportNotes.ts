@@ -42,6 +42,8 @@ function docText(doc: PMNode): string {
   const out: string[] = []
   for (const b of kids(doc)) {
     if (isList(b)) listText(b, 0, out)
+    // fork: a fenced block (a diagram's source too) as it was written
+    else if (b.type === 'fence') out.push(String(b.attrs?.source ?? ''))
     else out.push(inlineText(kids(b)))
   }
   return out.join('\n').replace(/\s+$/, '')
@@ -81,6 +83,7 @@ function listHtml(list: PMNode): string {
 function docHtml(doc: PMNode): string {
   return kids(doc).map((b) => {
     if (isList(b)) return listHtml(b)
+    if (b.type === 'fence') return `<pre>${esc(String(b.attrs?.source ?? ''))}</pre>`
     // blank lines only separate paragraphs, and an empty heading is nothing
     const inner = inlineHtml(kids(b))
     if (!inner) return ''

@@ -68,8 +68,8 @@ export function createNotesModel(o: { engine: Engine; modelPath: () => string | 
 
   return {
     /** the model, loaded; a stopped job's signal stops what it is writing. claude: Claude Code instead (fork), nothing loaded */
-    async llm(signal?: AbortSignal, via?: { claude?: boolean }): Promise<Llm> {
-      if (via?.claude) return claudeLlm(signal)
+    async llm(signal?: AbortSignal, via?: { claude?: boolean; /** an Ask answer: Claude may search the web */ web?: boolean }): Promise<Llm> {
+      if (via?.claude) return claudeLlm(signal, { web: via.web })
       const m = await load()
       return {
         contextSize: m.contextSize,

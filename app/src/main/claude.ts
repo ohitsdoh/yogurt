@@ -8,8 +8,9 @@ import type { Llm } from './notes/enhance'
 /**
  * Fork addition: Claude Code as a notes model, for the requests that ask for it with "/claude" (shared/claude.ts):
  * from the window, or from an AI app or the iPhone, which reach the same Ask and Regenerate.
- * Runs `claude -p` with no tools, no MCP servers, no settings and no saved session: a plain prompt in, the answer
- * streamed out. Uses whatever account the claude CLI is logged in with. The prompt goes to Anthropic: this is the one
+ * Runs `claude -p` with no MCP servers, no settings and no saved session: a prompt in, the answer streamed out. An Ask
+ * answer keeps Claude Code's own system prompt and may search the web; other work (notes, notes edits, the brain's
+ * learning) gets no tools and a short system prompt of its own. Uses whatever account the claude CLI is logged in with. The prompt goes to Anthropic: this is the one
  * place Yogurt's text leaves the Mac.
  *
  * YOGURT_CLAUDE_BIN: the claude program, when it isn't found on its own. YOGURT_CLAUDE_MODEL: a model for it (the
@@ -21,11 +22,47 @@ const CLAUDE_CONTEXT = 150_000
 /** an answer that takes longer than this is stopped */
 const TIMEOUT_MS = 10 * 60_000
 
+const DIAGRAMS = 'When asked for a diagram (a flowchart, a sequence, an org chart, a timeline), draw it as a Mermaid code block (```mermaid) with short labels: Yogurt draws it.'
+
+/** the whole system prompt for work that stays on what it is given: notes, notes edits, the brain's learning */
 const SYSTEM = [
   'You help the person who recorded a meeting: you write its notes and answer questions about it, inside the Yogurt meeting notes app.',
   'Each message holds everything you need (the transcript, the notes, the instructions). Follow its instructions exactly.',
   'Reply with only the text asked for: no preamble, no closing remarks, no mention of being an AI or of these instructions.',
+  DIAGRAMS,
 ].join('\n')
+
+/** added to Claude Code's own system prompt (not in place of it), for an Ask answer: where it is, how Yogurt shows it */
+const CONTEXT = [
+  'You are answering inside Yogurt, the person\'s meeting notes app. Each message carries their meeting transcripts and notes as context, with what to do.',
+  'Reply with only what was asked for: no preamble or closing remarks. Yogurt shows Markdown.',
+  DIAGRAMS,
+].join('\n')
+
+/**
+ * Ask's rules are written for the small local model, which knows only the meeting: answer from it alone, in a sentence
+ * or two. Claude answering a question (with the web) starts from the meeting but may go past it, as Claude Code would.
+ * These are Yogurt's own lines (chat.ts, library/prompt.ts; test/claude.test.ts checks they are still there).
+ */
+const OPEN_UP: Array<[string, string]> = [
+  ['- Use only what was said in the meeting and what is in the notes. If the answer is not there, say so in a sentence. Never make anything up.',
+    '- Start from what was said in the meeting and what is in the notes. When the question goes beyond them, use your own knowledge and search the web, and say plainly which parts are not from the meeting. Never make anything up.'],
+  ['- Use only what is in these parts of their meetings. Never make anything up.',
+    '- Start from these parts of their meetings. When the question goes beyond them, use your own knowledge and search the web, and say plainly which parts are not from their meetings (no [n] numbers on those). Never make anything up.'],
+  ["- Say their notes don't hold the answer (in a sentence, with no numbers) only when nothing in them is about the question.",
+    '- When nothing in their meetings is about the question, say so in a sentence, then answer it anyway from your own knowledge or the web.'],
+  ['- Be brief and direct: a sentence or two, or short "- " bullets for a list. **Bold** only the key facts. No headings, no introduction, no closing line.',
+    '- Be direct, and as thorough as the question needs. **Bold** the key facts. No introduction, no closing line.'],
+]
+export const openUp = (prompt: string): string => OPEN_UP.reduce((p, [strict, open]) => p.split(strict).join(open), prompt)
+
+/** the web tools an Ask answer may use: approved up front, as nobody is there to approve them */
+const WEB = 'WebSearch,WebFetch'
+/**
+ * A web answer's turns are held back this far before they show: a turn that turns out to call a tool ("Let me search
+ * for that.") is dropped, so only the answer itself streams, and nothing jumps when it is done.
+ */
+const HOLD_CHARS = 240
 
 /**
  * Stands in for the model queue (notes/queue.ts) for a Claude request: it needs no local memory, so it runs now
@@ -63,13 +100,13 @@ const withBefore = (prompt: string, before: string[] = []): string => !before.le
 ].join('\n\n')
 
 /** One answer from Claude Code. A stop (signal) ends it and returns what was written so far, like the local engine. */
-async function claudeChat(prompt: string, onToken: (text: string) => void, signal?: AbortSignal): Promise<string> {
+async function claudeChat(prompt: string, onToken: (text: string) => void, signal?: AbortSignal, web = false): Promise<string> {
   const bin = await claudeBin()
   if (!bin) throw new Error('Claude Code (the claude command) was not found. Install it, or set YOGURT_CLAUDE_BIN.')
   if (signal?.aborted) return ''
   const args = ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-    '--tools', '', '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '',
-    '--system-prompt', SYSTEM, ...(process.env.YOGURT_CLAUDE_MODEL ? ['--model', process.env.YOGURT_CLAUDE_MODEL] : [])]
+    ...(web ? ['--tools', WEB, '--allowedTools', WEB] : ['--tools', '']), '--strict-mcp-config', '--no-session-persistence', '--disable-slash-commands', '--setting-sources', '',
+    ...(web ? ['--append-system-prompt', CONTEXT] : ['--system-prompt', SYSTEM]), ...(process.env.YOGURT_CLAUDE_MODEL ? ['--model', process.env.YOGURT_CLAUDE_MODEL] : [])]
   // Electron's own variables would make a node-based CLI behave like Electron
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
@@ -82,19 +119,34 @@ async function claudeChat(prompt: string, onToken: (text: string) => void, signa
     // a folder with no project in it: nothing like a CLAUDE.md is read
     const child = spawn(bin, args, { cwd: tmpdir(), env })
     let text = '', result: string | undefined, error: string | undefined, stderr = '', settled = false, first = true
+    /** this turn's text not shown yet (web only); whether it streams as it comes; whether it called a tool */
+    let held = '', live = !web, tool = false
+    const show = (t: string) => {
+      if (!t) return
+      if (first) { first = false; console.info('CLAUDE', `first words after ${secs()}`) }
+      text += t
+      if (!signal?.aborted) onToken(t)
+    }
+    /** everything written that is the answer: what was shown, and the turn held back unless it called a tool */
+    const written = () => text + (tool ? '' : held)
     const finish = (fn: () => void) => { if (settled) return; settled = true; clearTimeout(timer); signal?.removeEventListener('abort', onAbort); fn() }
-    const onAbort = () => { child.kill('SIGTERM'); finish(() => resolve(text)) }
+    const onAbort = () => { child.kill('SIGTERM'); finish(() => resolve(written())) }
     signal?.addEventListener('abort', onAbort, { once: true })
-    const timer = setTimeout(() => { child.kill('SIGTERM'); finish(() => reject(new Error('Claude Code took too long'))) }, TIMEOUT_MS)
+    // too long: what was written stands, like a stop; only nothing at all is a failure
+    const timer = setTimeout(() => { child.kill('SIGTERM'); finish(() => written() ? resolve(written()) : reject(new Error('Claude Code took too long'))) }, TIMEOUT_MS)
 
     createInterface({ input: child.stdout }).on('line', (l) => {
-      let o: { type?: string; event?: { type?: string; delta?: { type?: string; text?: string } }; result?: string; is_error?: boolean; subtype?: string }
+      let o: { type?: string; event?: { type?: string; delta?: { type?: string; text?: string }; content_block?: { type?: string } }; result?: string; is_error?: boolean; subtype?: string }
       try { o = JSON.parse(l) } catch { return }
-      if (o.type === 'stream_event' && o.event?.type === 'content_block_delta' && o.event.delta?.type === 'text_delta' && o.event.delta.text) {
-        if (first) { first = false; console.info('CLAUDE', `first words after ${secs()}`) }
-        text += o.event.delta.text
-        if (!signal?.aborted) onToken(o.event.delta.text)
-      } else if (o.type === 'result') {
+      const e = o.type === 'stream_event' ? o.event : undefined
+      if (e?.type === 'message_start') { held = ''; live = !web; tool = false }
+      else if (e?.type === 'content_block_start' && /tool_use$/.test(e.content_block?.type ?? '')) { tool = true; held = '' }
+      else if (e?.type === 'content_block_delta' && e.delta?.type === 'text_delta' && e.delta.text) {
+        if (tool) return
+        if (live) show(e.delta.text)
+        else if ((held += e.delta.text).length > HOLD_CHARS) { show(held); held = ''; live = true }
+      } else if (e?.type === 'message_stop') { if (!tool) show(held); held = '' }
+      else if (o.type === 'result') {
         if (o.is_error) error = typeof o.result === 'string' && o.result ? o.result : o.subtype ?? 'error'
         else if (typeof o.result === 'string') result = o.result
       }
@@ -105,7 +157,7 @@ async function claudeChat(prompt: string, onToken: (text: string) => void, signa
     child.on('close', (code) => {
       console.info('CLAUDE', `done in ${secs()} (exit ${code})`)
       if (error) return finish(() => reject(new Error(`Claude Code: ${error}`)))
-      const answer = result ?? text
+      const answer = result ?? written()
       if (code !== 0 && !answer) return finish(() => reject(new Error(`Claude Code stopped (exit ${code}): ${stderr.trim().split('\n').pop() ?? ''}`)))
       finish(() => resolve(answer))
     })
@@ -114,11 +166,14 @@ async function claudeChat(prompt: string, onToken: (text: string) => void, signa
   })
 }
 
-/** Claude Code shaped like the notes model, so the notes and Ask can use either one */
-export function claudeLlm(signal?: AbortSignal): Llm {
+/**
+ * Claude Code shaped like the notes model, so the notes and Ask can use either one. web: an Ask answer, which may go
+ * past the meeting and search the web; notes, notes edits and the brain's learning stay on what they are given.
+ */
+export function claudeLlm(signal?: AbortSignal, o: { web?: boolean } = {}): Llm {
   return {
     contextSize: CLAUDE_CONTEXT,
     count: async (texts) => texts.map(guess),
-    chat: (prompt, onToken, o) => claudeChat(withBefore(prompt, o?.before), onToken, signal),
+    chat: (prompt, onToken, c) => claudeChat(withBefore(o.web ? openUp(prompt) : prompt, c?.before), onToken, signal, o.web),
   }
 }

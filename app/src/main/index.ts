@@ -68,6 +68,8 @@ import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWh
 import { hookCallNames, watchIds, type Watch } from './callNames'
 import { hookOtherSide } from './callNames/onlyOther'
 import { setNotesSaver } from './askNotes'
+import { hookBrain } from './brain'
+import { hookBrainIpc } from './brain/ipc'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
 import { setJargon, setOwnerName } from './vocab'
@@ -801,6 +803,8 @@ app.whenReady().then(() => {
   // chat across meetings: every finished meeting chunked and embedded in the background, last in the queue
   const library = new Library(store.db)
   const indexer = createIndexer({ store, library, embedder, queue })
+  // fork: the brain, learning from meetings and Ask threads (brain/), and its page's calls
+  hookBrainIpc(ipcMain, hookBrain({ store, queue, model, embedder, me, changed: () => win?.webContents.send('brain:changed') }))
   indexerRef = indexer
   setup.onEmbedModel(() => void indexer.schedule())
   onMeetingStart(() => queue.recordingChanged())
@@ -981,6 +985,8 @@ app.whenReady().then(() => {
     return conversations.ask(id, q).id
   })
   ipcMain.on('conversations:stop', (_e, id: unknown) => { if (isId(id)) conversations.stop(id) })
+  // fork: editing a question in Ask rewinds the thread to before it
+  ipcMain.handle('conversations:rewind', (_e, id: unknown, turnId: unknown) => isId(id) && Number.isInteger(turnId) ? conversations.rewind(id, turnId as number) : false)
   ipcMain.on('conversations:warm', (_e, id: unknown) => { if (isId(id)) conversations.warm(id) })
   ipcMain.handle('conversations:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') conversations.rename(id, title) })
   ipcMain.handle('conversations:delete', (_e, id: unknown) => { if (isId(id)) conversations.remove(id) })

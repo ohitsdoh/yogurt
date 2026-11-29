@@ -173,8 +173,18 @@ const api: YogurtApi = {
       return () => { ipcRenderer.removeListener('chat:changed', on) }
     },
   },
+  // fork: the brain's knowledge (main/brain/ipc.ts)
+  brain: {
+    get: () => ipcRenderer.invoke('brain:get'),
+    add: (f) => ipcRenderer.invoke('brain:add', f),
+    edit: (id, f) => ipcRenderer.invoke('brain:edit', id, f),
+    remove: (id) => ipcRenderer.invoke('brain:remove', id),
+    relearn: (o) => ipcRenderer.invoke('brain:relearn', o),
+    onChange: (cb) => { const on = () => cb(); ipcRenderer.on('brain:changed', on); return () => { ipcRenderer.removeListener('brain:changed', on) } },
+  },
   conversations: {
     waitsForMeeting: () => ipcRenderer.invoke('conversations:waits-for-meeting'),
+    rewind: (id, turnId) => ipcRenderer.invoke('conversations:rewind', id, turnId),
     onRecordingWait: cb => {
       const on = (_e: unknown, waiting: boolean) => cb(waiting)
       ipcRenderer.on('conversations:recording-wait', on)

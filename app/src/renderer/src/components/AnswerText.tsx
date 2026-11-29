@@ -11,6 +11,7 @@ import { clock } from '../../../shared/transcript'
 import { SourceCitationCard } from './SourceCitation'
 import { useCitationIntent } from '../useCitationIntent'
 import { InlineText } from './InlineText'
+import { Fence } from './Diagram'
 
 /** The shared streamed/saved Markdown answer. Word and citation keys stay stable as the answer grows. */
 export function AnswerText({ md, live, sources, onSource }: {
@@ -116,6 +117,8 @@ function render(node: PMNode, c: Ctx): ReactNode {
     case 'orderedList': return <ol key={key} start={Number(node.attrs?.start ?? 1)}>{kids}</ol>
     case 'listItem': return <li key={key}>{kids}</li>
     case 'paragraph': return node.content ? <p key={key}>{kids}</p> : null
+    // fork: fenced code blocks and diagrams (Diagram.tsx)
+    case 'fence': return <Fence key={key} language={String(node.attrs?.language ?? '')} source={String(node.attrs?.source ?? '')} pending={!!node.attrs?.pending} />
     default: return <Fragment key={key}>{kids}</Fragment>
   }
 }

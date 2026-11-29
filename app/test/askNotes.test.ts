@@ -35,7 +35,7 @@ describe('askNotes', () => {
       queue: { enqueue: async (job: (s: AbortSignal) => Promise<void>) => job(new AbortController().signal) },
       model: { llm: async () => ({ contextSize: 16000, count: async (t: string[]) => t.map(() => 1), chat: async () => answer }) as never },
     }
-    const run = async (q: string) => { let out = ''; for await (const t of askNotes(d, 'm1', q, [])) out += t; return out }
+    const run = async (q: string, history: Array<{ question: string; answer: string }> = []) => { let out = ''; for await (const t of askNotes(d, 'm1', q, history)) out += t; return out }
     return { saved, run, notes: () => notes }
   }
   it('adds to the end of the notes, and undo takes it out', async () => {
@@ -50,6 +50,12 @@ describe('askNotes', () => {
     const s = setup('messy notes', '```markdown\n- Tidy notes\n```')
     expect(await s.run('clean up my notes')).toContain('Updated your notes')
     expect(s.notes()).toBe('- Tidy notes')
+  })
+  it('copies the diagram just drawn exactly, without asking a model', async () => {
+    const s = setup('- point', 'a model answer that must not be used')
+    const answer = 'Here:\n\n```mermaid\nflowchart LR\n  A --> B\n```'
+    expect(await s.run('add that diagram to my notes', [{ question: 'draw the flow', answer }])).toContain('Added the diagram')
+    expect(s.notes()).toBe('- point\n\n```mermaid\nflowchart LR\n  A --> B\n```')
   })
   it("never writes over typing that isn't saved yet", async () => {
     const s = setup('typing…', '- new', 'busy')

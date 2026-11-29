@@ -247,7 +247,18 @@ export type YogurtApi = {
     onChange(cb: (v: ChatView) => void): () => void
   }
   /** questions across every meeting, in saved conversations (the Chat page) */
+  /** fork: the brain's knowledge (main/brain/) */
+  brain: {
+    get(): Promise<import('./brain').BrainView>
+    add(f: { kind: import('./brain').Kind; subject: string; text: string }): Promise<void>
+    edit(id: number, f: { kind?: import('./brain').Kind; subject?: string; text?: string }): Promise<void>
+    remove(id: number): Promise<void>
+    relearn(o: { claude: boolean }): Promise<void>
+    onChange(cb: () => void): () => void
+  }
   conversations: {
+    /** fork: removes this turn and every later one (false while an answer is being written) */
+    rewind(id: string, turnId: number): Promise<boolean>
     waitsForMeeting(): Promise<boolean>
     onRecordingWait(cb: (waiting: boolean) => void): () => void
     /** newest first */

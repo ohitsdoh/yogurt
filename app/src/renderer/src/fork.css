@@ -28,3 +28,58 @@
 .ask-sidebar .ask-history-row { height:40px; }
 .ask-sidebar .ask-history-row[aria-current] { background:var(--card); }
 .ask-sidebar .ask-history-link time { min-width:0; }
+
+/* fenced blocks (components/Diagram.tsx, fenceNode.tsx): a diagram drawn to fit, code as written */
+.diagram { margin:12px 0;overflow-x:auto; }
+.diagram svg { display:block;max-width:100%;height:auto;margin-inline:auto; }
+.diagram-pending { color:var(--muted);font-size:13px; }
+.fence-code,.fence-edit { font:12px/1.5 ui-monospace,Menlo,monospace;padding:10px 12px;border-radius:8px; }
+.fence-code { margin:8px 0;white-space:pre-wrap;overflow-x:auto;background:var(--card); }
+.fence-edit { width:100%;border:1px solid var(--line);background:transparent;color:inherit;resize:vertical; }
+.fence-block { margin:8px 0; }
+.fence-actions { display:flex;gap:14px;justify-content:flex-end;font-size:12px; }
+
+/* zooming into a diagram (DiagramZoom.tsx): the whole window, on the page background */
+.diagram-zoom { position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--ink); }
+.diagram-zoom::backdrop { background:transparent; }
+.diagram-zoom-bar { position:absolute;z-index:1;top:12px;inset-inline-end:12px;display:flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--float);box-shadow:var(--shadow); }
+.diagram-zoom-bar button { min-width:28px;height:28px;justify-content:center;font-size:14px; }
+.diagram-zoom-level { min-width:48px;text-align:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums; }
+.diagram-zoom-stage { position:absolute;inset:0;overflow:hidden;cursor:grab;touch-action:none; }
+.diagram-zoom-stage[data-dragging] { cursor:grabbing; }
+.diagram-zoom-content { position:absolute;top:0;left:0;transform-origin:0 0; }
+.diagram-zoom-content svg { display:block; }
+/* the way in: a button over the diagram, shown on hover */
+.diagram-frame { position:relative; }
+.diagram-frame .diagram-zoom-open { position:absolute;top:4px;inset-inline-end:4px;opacity:0;transition:opacity .15s; }
+.diagram-frame:hover .diagram-zoom-open,.diagram-zoom-open:focus-visible { opacity:1; }
+.diagram-frame .diagram svg { cursor:zoom-in; }
+
+/* the Brain page (screens/BrainPage.tsx) */
+.brain-page { max-width:820px;margin-inline:auto;padding-bottom:48px; }
+.brain-head { display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin:8px 0 20px; }
+.brain-head h1 { display:flex;align-items:center;gap:8px;font-size:22px;font-weight:600; }
+.brain-note { margin-top:6px;color:var(--muted);font-size:13px;line-height:1.5; }
+.brain-actions { display:flex;gap:8px;flex:none; }
+.brain-tools { display:flex;align-items:center;gap:8px;margin-bottom:12px; }
+.brain-search { flex:1;display:flex;align-items:center;gap:8px;height:32px;padding-inline:10px;border:1px solid var(--line);border-radius:8px;color:var(--muted); }
+.brain-search input { flex:1;min-width:0;background:transparent;border:0;outline:none;color:var(--ink);font-size:13px; }
+.brain-empty { padding:32px 0;color:var(--muted);font-size:13px;line-height:1.6; }
+.brain-group { margin-top:20px; }
+.brain-group h2 { padding:0 8px 6px;font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--muted); }
+.brain-fact { display:flex;align-items:flex-start;gap:12px;padding:8px;border-radius:8px; }
+.brain-fact:hover { background:var(--card); }
+.brain-fact-body { flex:1;min-width:0;font-size:14px;line-height:1.5; }
+.brain-sources { display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px;font-size:12px;color:var(--muted); }
+.brain-day { color:var(--muted); }
+.brain-fact-actions { display:flex;gap:2px; }
+.brain-form { display:flex;flex-wrap:wrap;align-items:center;gap:8px;width:100%;margin:4px 0 12px; }
+.brain-form select,.brain-form input { height:30px;padding-inline:8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);font-size:13px; }
+.brain-form input[aria-label=Fact] { flex:1;min-width:240px; }
+
+/* editing a question in Ask (AskConversation.tsx): a pencil on hover; editing rewinds the thread to before it */
+.ask-question .ask-edit-open { margin-inline-start:6px;vertical-align:middle;opacity:0;transition:opacity .15s; }
+.ask-turn:hover .ask-edit-open,.ask-edit-open:focus-visible { opacity:1; }
+.ask-edit { display:flex;flex-direction:column;gap:8px;margin-inline-start:auto;width:min(100%,560px); }
+.ask-edit textarea { width:100%;padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:transparent;color:var(--ink);font:inherit;resize:vertical; }
+.ask-edit-actions { display:flex;justify-content:flex-end;gap:8px; }

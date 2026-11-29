@@ -2,7 +2,7 @@ import { InlineError } from './InlineError'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Popover } from '@base-ui/react/popover'
-import { ArrowDown, ArrowUp, Check, Ellipsis, Maximize2, Square, X, Copy } from './Icons'
+import { ArrowDown, ArrowUp, Check, Ellipsis, Maximize2, Square, X, Copy, Pencil } from './Icons'
 import { attachContext, mentionAt, type ContextTarget } from '../../../shared/askContext'
 import type { AskStep, ConversationTurn, ConversationView, LibrarySource } from '../../../shared/types'
 import { moreItems, t } from '../../../shared/i18n'
@@ -320,7 +320,8 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
       <ScrollFade><div className={`ask-thread${panel ? " chat-history" : ""}${unsent ? ' ask-thread-empty' : ''}`} ref={scroll}>
         <div ref={content} className="ask-thread-content">
         <LoadingContent pending={loadingChat} skeleton={<Loading layout="chat" testId="chat-thread-loading" />}>
-        {!landing && turns.map(turn => <Turn key={turn.id} showCopy={turn === last} turn={turn} chat={chat!} panel={panel} onSource={onSource} retryDisabled={recordingWait} onRetry={() => send(turn.question)} />)}
+        {!landing && turns.map(turn => <Turn key={turn.id} showCopy={turn === last} turn={turn} chat={chat!} panel={panel} onSource={onSource} retryDisabled={recordingWait} onRetry={() => send(turn.question)}
+          canEdit={!busy} onEdit={(text) => void window.yogurt.conversations.rewind(id, turn.id).then((ok) => { if (ok) send(text) })} />)}
         {panel && suggestions}</LoadingContent>
         </div>
       </div></ScrollFade>
@@ -390,14 +391,23 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
     <p data-testid={`${prefix}-announce`} className="sr-only" aria-live="polite">{last?.status === 'done' ? last.answer : ''}</p>
   </div>
 }
-function Turn({ turn, chat, panel, showCopy, onSource, onRetry, retryDisabled }: { showCopy: boolean; turn: ConversationTurn; chat: ConversationView; panel: boolean; onSource: (s: LibrarySource, match?: string) => void; onRetry: () => void; retryDisabled: boolean }) {
+function Turn({ turn, chat, panel, showCopy, onSource, onRetry, retryDisabled, canEdit, onEdit }: { /** fork: edit this question, rewinding the thread to before it */ canEdit?: boolean; onEdit?: (text: string) => void; showCopy: boolean; turn: ConversationTurn; chat: ConversationView; panel: boolean; onSource: (s: LibrarySource, match?: string) => void; onRetry: () => void; retryDisabled: boolean }) {
   const live = turn.status === 'answering', answer = useSmoothText(turn.answer, live)
   const [copied, setCopied] = useState(false), [failed, setFailed] = useState(false)
   const prefix = panel ? 'chat' : 'chat-page'
   const asked = viaClaude(turn.question)
+  const [editing, setEditing] = useState<string>()
   useEffect(() => { if (!copied) return; const timer = setTimeout(() => setCopied(false), 1800); return () => clearTimeout(timer) }, [copied])
   return <div data-testid={`${prefix}-turn`} data-status={turn.status} data-show-copy={showCopy || undefined} className="ask-turn">
-    <p className="ask-question" data-testid={`${prefix}-question`}>{asked.text}{asked.claude && <span className="ask-claude-mark"> · Claude</span>}</p>
+    {editing === undefined
+      ? <p className="ask-question" data-testid={`${prefix}-question`}>{asked.text}{asked.claude && <span className="ask-claude-mark"> · Claude</span>}
+        {canEdit && onEdit && <button type="button" className="ghost-btn workspace-icon ask-edit-open" data-testid={`${prefix}-edit`} aria-label={t('Edit')} title={t('Edit')} onClick={() => setEditing(asked.text)}><Pencil size={13} aria-hidden="true" /></button>}</p>
+      : <form className="ask-edit" onSubmit={(e) => { e.preventDefault(); if (editing.trim()) { onEdit?.(editing.trim()); setEditing(undefined) } }}>
+        <textarea autoFocus data-testid={`${prefix}-edit-input`} aria-label={t('Edit')} value={editing} rows={Math.min(8, editing.split('\n').length + 1)} onChange={(e) => setEditing(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setEditing(undefined) } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+        <div className="ask-edit-actions"><button type="button" className="ghost-btn" onClick={() => setEditing(undefined)}>{t('Cancel')}</button>
+          <button type="submit" className="workspace-button primary" disabled={!editing.trim() || !canEdit}>{t('Ask')}</button></div>
+      </form>}
     {(turn.status === 'waiting' || live && !answer) && (chat.waitsForModel && turn.status === 'waiting'
       ? <NotesModelWait downloading={percent => <p role="status" className="text-sm text-muted">{t("Your question is waiting for Yogurt's AI to download.")} <span className="whitespace-nowrap">{percent}</span></p>}><p role="status" className="text-sm text-muted">{t('Getting ready to answer. Yogurt is still setting up.')}</p></NotesModelWait>
       : <p className="chat-progress" role="status">{chat.waitsForMeeting && turn.status === 'waiting' ? t('Yogurt will answer once the meeting ends.') : <><ThinkingDots /><StepText step={turn.status === 'waiting' ? undefined : turn.step} /></>}</p>)}

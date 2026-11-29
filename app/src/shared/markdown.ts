@@ -3,6 +3,7 @@
  * headings, bullets and numbered lists (nested), bold, italic, links, and <mine>…</mine> (the person's own words in
  * the enhanced notes, shown darker). JSON both ways keeps it pure, so it is tested without a browser.
  */
+import { fenceMd, splitFences } from './fence'
 export type Mark = { type: 'bold' | 'italic' | 'mine' | 'code' } | { type: 'link'; attrs: { href: string } }
 export type PMNode = { type: string; attrs?: Record<string, unknown>; content?: PMNode[]; text?: string; marks?: Mark[] }
 
@@ -130,6 +131,9 @@ const para = (text: string, o: Opts): PMNode => {
 // ---------- blocks ----------
 
 export function mdToDoc(md: string, o: Opts = {}): PMNode {
+  // fork: fenced code blocks, diagrams among them (fence.ts)
+  const fenced = withFences(md, o)
+  if (fenced) return fenced
   // While streaming, nothing shows until it has a character to show: a trailing blank line or a bare list or
   // heading marker would open an empty block, and the caret dot would drop to it and back up as text arrives.
   if (o.streaming) md = md.trimEnd().replace(/(^|\n)[\t ]*(?:[-*+]|\d+[.)]|#{1,6})$/, '').trimEnd()
@@ -243,6 +247,21 @@ export function docToMd(doc: PMNode): string {
     if (b.type === 'heading') lines.push(`${'#'.repeat(Number(b.attrs?.level ?? 2))} ${inlineMd(b.content)}`)
     else if (b.type === 'bulletList' || b.type === 'orderedList') listMd(b, '', lines)
     else if (b.type === 'paragraph') lines.push(escapeStart(inlineMd(b.content)))
+    else if (b.type === 'fence') lines.push(fenceMd(String(b.attrs?.language ?? ''), String(b.attrs?.source ?? '')))
   }
   return lines.join('\n')
+}
+
+/**
+ * Fork: a document with fenced code blocks (fence.ts) as `fence` nodes, and the text between them read as before; null
+ * without any. Only the end of a streamed text is still being written.
+ */
+function withFences(md: string, o: Opts): PMNode | null {
+  if (!md.includes('```') && !md.includes('~~~')) return null
+  const parts = splitFences(md, o.streaming)
+  if (!parts.some((p) => 'source' in p)) return null
+  const content = parts.flatMap((p, i): PMNode[] => 'source' in p
+    ? [{ type: 'fence', attrs: { language: p.language, source: p.source, pending: p.pending } }]
+    : mdToDoc(p.text, { ...o, streaming: o.streaming && i === parts.length - 1 }).content ?? [])
+  return { type: 'doc', content }
 }

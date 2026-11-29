@@ -2,7 +2,8 @@ import type { NotesModel } from './notes/model'
 import type { Queue } from './notes/queue'
 import type { Store } from './store'
 import type { AskStep } from '../shared/types'
-import { chatContext } from './chat'
+import { chatContext, type History } from './chat'
+import { fenceMd, isDiagram, splitFences } from '../shared/fence'
 import { claudeLane } from './claude'
 
 /**
@@ -39,7 +40,8 @@ const prompts = {
   add: (request: string) => [
     'They asked you to add something to their notes:', '<request>', request, '</request>', '',
     'Write only the new text to add to the end of their notes, in Markdown: short "- " bullets or a short paragraph, from what was said in the meeting.',
-    'Never repeat what their notes already say. Never make anything up. Only the text to add: no introduction, no closing line, no code fences.',
+    'When they ask for a diagram, draw it as a Mermaid code block (```mermaid).',
+    'Never repeat what their notes already say. Never make anything up. Only the text to add: no introduction, no closing line, and no code fence around the whole of it.',
   ],
   edit: (request: string) => [
     'They asked you to change their notes:', '<request>', request, '</request>', '',
@@ -53,7 +55,7 @@ const asNotes = (text: string) => text.trim().replace(/^```(?:markdown|md)?\s*\n
 type Deps = { store: Pick<Store, 'meeting' | 'notes' | 'segments'>; queue: Pick<Queue, 'enqueue'>; model: Pick<NotesModel, 'llm'> }
 
 /** shaped like chat.ts's ask(), so Ask runs it in place of an answer; yields what it did, once */
-export async function* askNotes(d: Deps, meetingId: string, request: string, _history: unknown,
+export async function* askNotes(d: Deps, meetingId: string, request: string, history: History,
   o: { signal?: AbortSignal; claude?: boolean; onStart?: () => void; onComplete?: (answer: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
   let reply = ''
   await (o.claude ? claudeLane : d.queue).enqueue(async (stop) => {
@@ -76,11 +78,22 @@ export async function* askNotes(d: Deps, meetingId: string, request: string, _hi
       reply = r === 'saved' ? 'Put your notes back the way they were.' : "Yogurt couldn't put your notes back."
       return
     }
+    // "add that diagram to my notes": the one just drawn, exactly, with nothing to ask a model
+    const drawn = kind === 'add' && /\b(diagram|chart|graph|flow)/i.test(request)
+      ? (history.at(-1) && splitFences(history.at(-1)!.answer).filter((p) => 'source' in p && isDiagram(p.language)).at(-1)) : undefined
+    if (drawn && 'source' in drawn) {
+      const block = fenceMd(drawn.language, drawn.source)
+      done(mine.trim() ? `${mine.trimEnd()}\n\n${block}` : block, `Added the diagram to your notes. Say "undo" to take it out.`)
+      return
+    }
     o.onStep?.({ kind: 'reading', title: m.title })
     const llm = await d.model.llm(signal, { claude: o.claude })
     // the meeting as Ask reads it, with room left for the notes and what is written
     const context = chatContext(m, d.store.notes(meetingId), d.store.segments(meetingId), Math.max(2000, llm.contextSize - 4000))
+    // the last answers too: "add that diagram to my notes" means the one just drawn
+    const earlier = history.slice(-2).flatMap((h) => ['<asked>', h.question, '</asked>', '<answered>', h.answer, '</answered>'])
     const prompt = [context, '', 'The notes the person wrote themselves on this meeting (Markdown):', '<my_notes>', mine.trim() || '(none yet)', '</my_notes>', '',
+      ...(earlier.length ? ['Earlier in this chat about the meeting:', ...earlier, ''] : []),
       ...prompts[kind === 'add' ? 'add' : 'edit'](request)].join('\n')
     const out = asNotes(await llm.chat(prompt, () => {}, { maxTokens: 2048 }))
     if (signal.aborted) return

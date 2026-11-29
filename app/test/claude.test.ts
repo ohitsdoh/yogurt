@@ -3,7 +3,9 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { viaClaude } from '../src/shared/claude'
-import { claudeLlm } from '../src/main/claude'
+import { claudeLlm, openUp } from '../src/main/claude'
+import { chatPrompt } from '../src/main/chat'
+import { libraryHead } from '../src/main/library/prompt'
 
 describe('viaClaude', () => {
   it('finds the prefix and takes it off', () => {
@@ -42,11 +44,57 @@ describe('claudeLlm', () => {
     await expect(claudeLlm().chat('x', () => {})).rejects.toThrow('Not logged in')
   })
 
+  it('an Ask answer keeps Claude Code\'s own system prompt and may search the web; other work gets no tools', async () => {
+    const bin = fake('args', `printf '%s\\n' "$@" > "${dir}/args.txt"\ncat > /dev/null\necho '{"type":"result","is_error":false,"result":"ok"}'`)
+    use(bin)
+    await claudeLlm(undefined, { web: true }).chat('q', () => {})
+    const web = readFileSync(join(dir, 'args.txt'), 'utf8').split('\n')
+    expect(web).toContain('--append-system-prompt')
+    expect(web).not.toContain('--system-prompt')
+    expect(web[web.indexOf('--tools') + 1]).toBe('WebSearch,WebFetch')
+    expect(web[web.indexOf('--allowedTools') + 1]).toBe('WebSearch,WebFetch')
+    await claudeLlm().chat('q', () => {})
+    const plain = readFileSync(join(dir, 'args.txt'), 'utf8').split('\n')
+    expect(plain[plain.indexOf('--tools') + 1]).toBe('')
+    expect(plain).not.toContain('--allowedTools')
+    // other work keeps its own short system prompt, not Claude Code's
+    expect(plain).toContain('--system-prompt')
+    expect(plain).not.toContain('--append-system-prompt')
+  })
+
+  it('a web answer shows only the answer, not the turns that search first', async () => {
+    const ev = (event: unknown) => `printf '%s\\n' '${JSON.stringify({ type: 'stream_event', event })}'`
+    const bin = fake('tools', ['cat > /dev/null',
+      ev({ type: 'message_start' }), ev({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'Let me search for that.' } }),
+      ev({ type: 'content_block_start', content_block: { type: 'tool_use' } }), ev({ type: 'message_stop' }),
+      ev({ type: 'message_start' }), ev({ type: 'content_block_delta', delta: { type: 'text_delta', text: 'The median is ' } }),
+      ev({ type: 'content_block_delta', delta: { type: 'text_delta', text: '30%.' } }), ev({ type: 'message_stop' }),
+      `echo '{"type":"result","is_error":false,"result":"The median is 30%."}'`].join('\n'))
+    use(bin)
+    const tokens: string[] = []
+    expect(await claudeLlm(undefined, { web: true }).chat('q', (t) => tokens.push(t))).toBe('The median is 30%.')
+    expect(tokens.join('')).toBe('The median is 30%.')
+  })
+
   it('a stop returns what was written so far', async () => {
     const bin = fake('slow', `cat > /dev/null\necho '${delta('partial')}'\nsleep 5`)
     use(bin)
     const ac = new AbortController()
     const answer = claudeLlm(ac.signal).chat('x', () => ac.abort())
     await expect(answer).resolves.toBe('partial')
+  })
+})
+
+describe('openUp', () => {
+  // Yogurt's own Ask rules for the local model: if upstream rewords them, openUp stops matching, and this says so
+  const chat = chatPrompt({ context: 'ctx', question: 'q', history: [], recording: false })
+  it('finds the meeting-only rules in both Ask prompts and lets Claude go past the meeting', () => {
+    for (const prompt of [chat, libraryHead]) {
+      expect(prompt).toMatch(/- Use only what/)
+      const open = openUp(prompt)
+      expect(open).not.toMatch(/- Use only what/)
+      expect(open).not.toContain('a sentence or two')
+      expect(open).toContain('search the web')
+    }
   })
 })

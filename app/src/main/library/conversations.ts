@@ -15,6 +15,8 @@ import { attachContext } from '../../shared/askContext'
 import { viaClaude } from '../../shared/claude'
 import { claudeLane } from '../claude'
 import { askNotes, notesRequest } from '../askNotes'
+import { brainNow } from '../brain'
+import { askBrain, brainRequest } from '../brain/ask'
 
 /** room kept for the tokenizer guessing low */
 const MARGIN_TOKENS = 256
@@ -89,10 +91,10 @@ export function hookConversations(p: Deps) {
   }
 
   /** the sources that fit the room left, best first; a single one too big is cut */
-  async function fit(llm: Awaited<ReturnType<NotesModel['llm']>>, items: Item[], question: string, history: History, spelling: string): Promise<{ items: Item[]; history: History }> {
+  async function fit(llm: Awaited<ReturnType<NotesModel['llm']>>, items: Item[], question: string, history: History, spelling: string, brain = ''): Promise<{ items: Item[]; history: History }> {
     const total = llm.contextSize - ANSWER_TOKENS - MARGIN_TOKENS
     let recent = history.slice(-HISTORY_TURNS)
-    const size = async (its: Item[], h: History) => (await llm.count([libraryPrompt({ items: its, question, history: h, now: now(), spelling })]))[0]
+    const size = async (its: Item[], h: History) => (await llm.count([libraryPrompt({ items: its, question, history: h, now: now(), spelling, brain })]))[0]
     // earlier turns go oldest first until they take at most a quarter of the room
     while (recent.length && (await size([], recent)) - (await size([], [])) > total / 4) recent = recent.slice(1)
     const base = await size([], recent)
@@ -146,10 +148,14 @@ export function hookConversations(p: Deps) {
       if (wait <= 0) flush(); else timer = setTimeout(flush, wait)
     }
     let written = '', completed: string | undefined
-    const job = single ? (async () => {
-      // fork: "add … to my notes" edits that meeting's own notes instead of answering (askNotes.ts)
-      for await (const text of (notesRequest(asked, single) ? askNotes : askMeeting)(p, single, asked, history, {
-        signal: ac.signal, claude,
+    // fork: "remember …" / "forget …" tell the brain (brain/ask.ts); "add … to my notes" edits that meeting's notes
+    // (askNotes.ts); any other question gets what the brain knows that bears on it
+    const special = brainRequest(asked) ? askBrain : single && notesRequest(asked, single) ? askNotes : undefined
+    const recall = () => brainNow()?.recall(asked).catch(() => '') ?? Promise.resolve('')
+    const job = single || special ? (async () => {
+      const brain = special ? '' : await recall()
+      for await (const text of ((special ?? askMeeting) as typeof askMeeting)(p, single ?? '', asked, history, {
+        signal: ac.signal, claude, brain,
         onStart: () => { p.library.startTurn(turn.id); turn.status = 'answering'; later() },
         onStep: (step) => { turn.step = step; later() },
         onRestart: () => { written = ''; completed = undefined; turn.answer = ''; turn.status = 'waiting'; turn.step = undefined; later() },
@@ -163,13 +169,14 @@ export function hookConversations(p: Deps) {
       try {
         const got = await retrieve(p, asked, { now: now(), scope, context: history.at(-1)?.question, follow: followOn(done.at(-1)) })
         if (!claude && p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
-        const llm = await p.model.llm(signal, { claude })
+        const llm = await p.model.llm(signal, { claude, web: true })
         // the names of every meeting found, spelled right
         const words = got.items.map((i) => p.store.meeting(i.meetingId)).filter((m) => !!m).map((m) => meetingWords(m))
         // the person's jargon too, found meetings or none
         const { jargon } = meetingWords({ title: '', titleSource: 'generic', attendees: [] })
         const spelling = spellingLine({ title: '', names: words.flatMap((w) => w.names), companies: words.flatMap((w) => w.companies), ...(jargon ? { jargon } : {}) })
-        const fitted = await fit(llm, got.items, asked, history, spelling)
+        const brain = await recall()
+        const fitted = await fit(llm, got.items, asked, history, spelling, brain)
         const items = byMeeting(fitted.items), recent = fitted.history
         turn.sources = items.map((i, k): LibrarySource => {
           const source: LibrarySource = { n: k + 1, meetingId: i.meetingId, title: i.title, startedAt: i.startedAt, atMs: i.atMs, excerpt: i.text }
@@ -186,7 +193,7 @@ export function hookConversations(p: Deps) {
         // the sources go out at once, so citations become links as they are written
         if (!over) flush()
         if (signal.aborted) return
-        const answer = await llm.chat(libraryPrompt({ items, question: asked, history: recent, now: now(), spelling }), (t) => {
+        const answer = await llm.chat(libraryPrompt({ items, question: asked, history: recent, now: now(), spelling, brain }), (t) => {
           if (signal.aborted) return
           written += t; turn.answer = withoutPreamble(written, { streaming: true }); later()
         }, { maxTokens: ANSWER_TOKENS })
@@ -255,6 +262,16 @@ export function hookConversations(p: Deps) {
       for (const [cid, ac] of running) if (p.library.scope(p.library.conversation(cid)?.chips ?? [])?.includes(id)) ac.abort()
     },
     stop(id: string) { running.get(id)?.abort() },
+    /** fork: back to before this turn: it and every later one go, so it can be asked again edited (not while answering) */
+    rewind(id: string, turnId: number): boolean {
+      const all = turns(id), at = all.findIndex((t) => t.id === turnId)
+      if (at === -1 || running.has(id)) return false
+      for (const t of all.splice(at)) p.library.deleteTurn(t.id)
+      // from its first question: named again after the edited one
+      if (at === 0) p.library.renameConversation(id, '')
+      p.sendList(list()); push(id)
+      return true
+    },
     rename(id: string, raw: string) {
       const title = raw.replace(/\s+/g, ' ').trim().slice(0, 200)
       if (!title || !p.library.conversation(id)) return

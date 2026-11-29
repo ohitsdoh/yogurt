@@ -4,6 +4,7 @@ import { Mark } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { docToMd, mdToDoc } from '../../../shared/markdown'
+import { FenceNode } from '../fenceNode'
 import { citationTargetIndex } from '../../../shared/citations'
 import { EditorToolbar } from './EditorToolbar'
 import { inkKey, StreamingInk } from '../streamingInk'
@@ -54,6 +55,8 @@ export function Editor(p: {
       Placeholder.configure({ placeholder: p.placeholder ?? '' }),
       Mine,
       StreamingInk,
+      // fork: fenced code blocks and diagrams (fenceNode.tsx)
+      FenceNode,
     ],
     content: mdToDoc(p.markdown, { streaming: p.streaming }),
     editable: p.editable ?? true,
