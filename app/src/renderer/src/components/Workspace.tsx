@@ -7,7 +7,7 @@ import { ActionTooltipPopup } from './ActionTooltipPopup'
 import { useSidebarPeek } from '../useSidebarPeek'
 import * as Sidebar from '@animate-ui/react/primitives/sidebar'
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggle, Lightbulb, FileText, ListChecks } from './Icons'
+import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggle, Lightbulb, ListChecks } from './Icons'
 import type { MeetingView, Folder, WidgetView } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { command, keys, onMac } from '../keys'
@@ -41,7 +41,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
   const sidebarTransition = { duration: sidebarMotion ? 0.2 : 0, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] }
   const note = route.startsWith('/note/')
   // a saved chat (/chat/<id>) is still under Chat
-  const section = route.startsWith('/settings/') ? '/settings' : route.startsWith('/chat/') ? '/chat' : route.startsWith('/doc/') ? '/docs' : route === '/decisions' || route.startsWith('/decisions/') ? '/memories' : route
+  const section = route.startsWith('/settings/') ? '/settings' : route.startsWith('/chat/') ? '/chat' : route === '/decisions' || route.startsWith('/decisions/') ? '/memories' : route
   const returnToRecording = recording?.kind === 'recording' && route !== `/note/${recording.meetingId}`
   useEffect(() => {
     const dialogs = () => askOverDialogs([...document.querySelectorAll<HTMLElement>('[aria-modal="true"], [role="alertdialog"]')].map(d => d.dataset.testid))
@@ -79,8 +79,6 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
     { route: '/chat', label: t('Ask'), Icon: AskBubble },
     // fork: the Memories page
     { route: '/memories', label: 'Memories', Icon: Lightbulb },
-    // fork: notes (screens/Docs.tsx)
-    { route: '/docs', label: 'Notes', Icon: FileText },
     // fork: the person's to-dos (screens/Todos.tsx)
     { route: '/todos', label: 'To-dos', Icon: ListChecks },
   ]

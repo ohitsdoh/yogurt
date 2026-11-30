@@ -1,7 +1,7 @@
 import type { MeterPacket } from '../shared/speechWave'
 import { audioUpload } from './audioUpload'
 import type { WidgetLayout } from '../shared/widgetMorph'
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { capabilities, platformOf } from '../shared/platform'
 import { phoneCompanionOn, type CompanionStatus } from '../shared/companion'
 import type { AutoExportState, ChatView, ConversationSummary, ConversationView, NoteView, PromptAction, SetupState, UpdateStatus, WidgetView, YogurtApi } from '../shared/types'
@@ -183,16 +183,12 @@ const api: YogurtApi = {
     restore: (id) => ipcRenderer.invoke('todos:restore', id),
     onChange: (cb) => { const on = () => cb(); ipcRenderer.on('todos:changed', on); return () => { ipcRenderer.removeListener('todos:changed', on) } },
   },
-  // fork: notes (main/docs/ipc.ts)
-  docs: {
-    list: (folderId) => ipcRenderer.invoke('docs:list', folderId),
-    get: (id) => ipcRenderer.invoke('docs:get', id),
-    create: (kind, folderId) => ipcRenderer.invoke('docs:create', kind, folderId),
-    save: (id, patch) => ipcRenderer.invoke('docs:save', id, patch),
-    trash: (id) => ipcRenderer.invoke('docs:trash', id),
-    restore: (id) => ipcRenderer.invoke('docs:restore', id),
-    setFolder: (id, folderId, on) => ipcRenderer.invoke('docs:folder', id, folderId, on),
-    onChange: (cb) => { const on = () => cb(); ipcRenderer.on('docs:changed', on); return () => { ipcRenderer.removeListener('docs:changed', on) } },
+
+  // fork: uploads (main/files/ipc.ts): a picked or dropped File has no path in the page, so it is found here
+  files: {
+    upload: (files, target) => ipcRenderer.invoke('files:upload', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean), target),
+    list: (meetingId) => ipcRenderer.invoke('files:list', meetingId),
+    open: (id, reveal) => ipcRenderer.invoke('files:open', id, reveal),
   },
   // fork: memories (main/memories/ipc.ts)
   memories: {
@@ -203,6 +199,9 @@ const api: YogurtApi = {
     relearn: (o) => ipcRenderer.invoke('memories:relearn', o),
     folder: (folderId) => ipcRenderer.invoke('memories:folder', folderId),
     seen: (folderId) => ipcRenderer.invoke('memories:seen', folderId),
+    rewriteSummary: (folderId) => ipcRenderer.invoke('memories:rewrite-summary', folderId),
+    editSummary: (folderId, text) => ipcRenderer.invoke('memories:edit-summary', folderId, text),
+    setContext: (folderId, text) => ipcRenderer.invoke('memories:folder-context', folderId, text),
     fresh: () => ipcRenderer.invoke('memories:fresh'),
     folderIdeas: () => ipcRenderer.invoke('memories:folder-ideas'),
     decisions: () => ipcRenderer.invoke('memories:decisions'),

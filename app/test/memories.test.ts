@@ -5,7 +5,6 @@ import { join } from 'node:path'
 import { openStore } from '../src/main/store'
 import { Library } from '../src/main/library/store'
 import { hookMemories } from '../src/main/memories'
-import { DocStore } from '../src/main/docs/store'
 import { memoryRequest, askMemories } from '../src/main/memories/ask'
 import { memoryCommand, parseLearned, recallText } from '../src/main/memories/prompts'
 import { DatabaseSync } from 'node:sqlite'
@@ -60,9 +59,8 @@ describe('hookMemories', () => {
     const embedder = { ready: () => true, model: () => 'toy@7', query: async (q: string) => vec(q), docs: async (items: Array<{ title: string; text: string }>) => items.map((i) => vec(`${i.title} ${i.text}`)) }
     const queue = { enqueue: async (job: (s: AbortSignal) => Promise<void>) => job(new AbortController().signal) }
     const changed = vi.fn()
-    const docs = new DocStore(store.db)
-    const memories = hookMemories({ store, library, docs, queue, model: { llm: async () => llm as never }, embedder, me: () => 'Dan Oh', changed })
-    return { store, library, docs, memories, prompts, m, changed, say: (a: string) => { reply = a } }
+    const memories = hookMemories({ store, library, queue, model: { llm: async () => llm as never }, embedder, me: () => 'Dan Oh', changed })
+    return { store, library, memories, prompts, m, changed, say: (a: string) => { reply = a } }
   }
 
   it("writes a folder's overview from what it learned there, and again only when its facts change", async () => {
@@ -157,25 +155,78 @@ describe('hookMemories', () => {
     expect(s.memories.decisionLog()).toMatchObject([{ fact: { text: 'The beta ships Friday.' }, folders: [{ id: folder.id }], people: ['Adam Gareau'] }])
   })
 
-  it('learns from a note the person wrote, with the note as its source', async () => {
+  it("writes a folder's summary again with the person's context, which shows on the overview (fork)", async () => {
+    const s = setup('decision | Beta | The beta ships Friday.')
+    const folder = s.store.createFolder('Beta launch')
+    s.store.addToFolder(folder.id, s.m.id)
+    await s.memories.sweep(); await s.memories.sweep()
+    s.say('The beta ships Friday [1].')
+    await s.memories.sweep()
+    const stamp = () => s.store.db.prepare('SELECT stamp FROM memories_folder_summaries WHERE folder_id = ?').get(folder.id)
+    const before = stamp()
+    const asked = s.prompts.length
+    s.say('The Friday beta is on track for Adam [1].')
+    await s.memories.setContext(folder.id, '  Adam owns the launch. ')
+    expect(s.prompts.at(-1)).toContain('<context>\nAdam owns the launch.\n</context>')
+    expect(s.prompts).toHaveLength(asked + 1)
+    expect(s.memories.overview(folder.id)).toMatchObject({ context: 'Adam owns the launch.', summary: { text: 'The Friday beta is on track for Adam[1].', stale: false } })
+    expect(stamp()).not.toEqual(before)
+    // the same words again: nothing written; a sweep doesn't write it again either
+    await s.memories.setContext(folder.id, 'Adam owns the launch.')
+    await s.memories.sweep(); await s.memories.sweep()
+    expect(s.prompts).toHaveLength(asked + 1)
+    // emptied: gone, and written again without it
+    await s.memories.setContext(folder.id, '')
+    expect(s.memories.overview(folder.id)!.context).toBe('')
+    expect(s.prompts.at(-1)).not.toContain('<context>')
+  })
+
+  it("cites the facts behind a folder's summary, keeps the person's edit over sweeps, and rewrites it when asked", async () => {
+    const s = setup('decision | Beta | The beta ships Friday.')
+    const folder = s.store.createFolder('Beta launch')
+    s.store.addToFolder(folder.id, s.m.id)
+    await s.memories.sweep(); await s.memories.sweep()
+    const fact = s.memories.facts()[0]
+    s.say('The beta ships Friday [1].')
+    await s.memories.sweep()
+    expect(s.memories.overview(folder.id)!.summary).toMatchObject({ text: 'The beta ships Friday[1].', edited: false, stale: false, cites: [{ id: fact.id }] })
+    // the person's own words: kept through sweeps, even once the facts change
+    s.memories.editSummary(folder.id, '  The Friday beta, per the Slack call [1]. ')
+    expect(s.memories.overview(folder.id)!.summary).toMatchObject({ text: 'The Friday beta, per the Slack call [1].', edited: true, stale: false, cites: [{ id: fact.id }] })
+    s.memories.add({ kind: 'decision', subject: 'Beta launch', text: 'Beta launch moves to Monday.' })
+    const asked = s.prompts.length
+    await s.memories.sweep(); await s.memories.sweep()
+    expect(s.prompts).toHaveLength(asked)
+    expect(s.memories.overview(folder.id)!.summary).toMatchObject({ edited: true, stale: true })
+    // Rewrite: written again now, the edit replaced
+    s.say('The beta moves to Monday [1], not Friday [2].')
+    await s.memories.rewriteSummary(folder.id)
+    const after = s.memories.overview(folder.id)!.summary!
+    expect(after).toMatchObject({ edited: false, stale: false })
+    expect(after.cites.map((f) => f?.text)).toEqual(['Beta launch moves to Monday.', 'The beta ships Friday.'])
+    // emptied: back to none, written again at the next sweeps
+    s.memories.editSummary(folder.id, '   ')
+    expect(s.memories.overview(folder.id)!.summary).toBeNull()
+  })
+
+  it('learns from a typed note with no summary (fork: a note, or one made from a file), with the note as its source', async () => {
     const s = setup('decision | Acme renewal | The Acme renewal is a 2-year term.')
     s.store.setNotes(s.m.id, { enhanced: '' })
     const folder = s.store.createFolder('Acme renewal')
-    const doc = s.docs.create({ kind: 'log', folderId: folder.id })
-    s.docs.save(doc.id, { title: 'Acme log', body: '**Nov 29** — Priya wants a 2-year term' })
+    const n = s.store.createMeeting({ title: 'Acme MSA', startedAt: Date.UTC(2026, 10, 28), endedAt: null, eventId: null, app: null, attendees: [], state: 'prepared', folderId: folder.id })
+    s.store.setNotes(n.id, { mine: 'Term: 24 months. Priya signs.' })
     await s.memories.sweep(); await s.memories.sweep()
-    expect(s.prompts[0]).toContain('Their running log: Acme log')
-    expect(s.prompts[0]).toContain('Filed in: Acme renewal')
-    expect(s.prompts[0]).toContain('Priya wants a 2-year term')
-    expect(s.memories.facts()[0].sources[0]).toMatchObject({ type: 'note', id: doc.id, title: 'Acme log' })
-    // unchanged: not asked again; changed: learned again
-    const notes = () => s.prompts.filter((p) => p.includes('<note>')).length
-    await s.memories.sweep(); expect(notes()).toBe(1)
-    // a note is stamped by when it last changed
-    vi.advanceTimersByTime(1000)
-    s.docs.save(doc.id, { body: '**Nov 30** — signed\n\n**Nov 29** — Priya wants a 2-year term' })
+    const asked = s.prompts.filter((p) => p.includes('<note>'))
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toContain('A note they wrote: Acme MSA')
+    expect(asked[0]).toContain('Filed in: Acme renewal')
+    expect(asked[0]).toContain('Term: 24 months')
+    expect(s.memories.facts()[0].sources[0]).toMatchObject({ type: 'meeting', id: n.id, title: 'Acme MSA' })
+    await s.memories.sweep()
+    expect(s.prompts.filter((p) => p.includes('<note>'))).toHaveLength(1)
+    s.store.setNotes(n.id, { mine: 'Term: 24 months. Priya signed.' })
     await s.memories.sweep(); await s.memories.sweep()
-    expect(notes()).toBe(2)
+    expect(s.prompts.filter((p) => p.includes('<note>'))).toHaveLength(2)
   })
 
   it('learns from a finished meeting once it settled, and again only when its notes change', async () => {

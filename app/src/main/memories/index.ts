@@ -5,13 +5,11 @@ import type { Queue } from '../notes/queue'
 import type { NotesModel } from '../notes/model'
 import type { Llm } from '../notes/enhance'
 import type { Embedder } from '../library/embedder'
-import type { DocStore } from '../docs/store'
 import { claudeLane } from '../claude'
 import { viaClaude } from '../../shared/claude'
 import { factDate, fromYou, type Fact, type Kind, type Source } from '../../shared/memories'
-import { docTitle } from '../../shared/docs'
-import { MemoryStore } from './store'
-import { decisionLog, folderFacts, folderIdeas, folderRecallText, folderSummaryPrompt, namedFolders, overviewOf, tidySummary, type Places } from './overview'
+import { learnStamp, MemoryStore } from './store'
+import { citeSummary, decisionLog, folderFacts, folderIdeas, folderRecallText, folderSummaryPrompt, namedFolders, overviewOf, tidySummary, type Places } from './overview'
 import type { DecisionEntry, FolderIdea, FolderOverview } from '../../shared/overview'
 import { isMine, selfNames } from '../../shared/todos'
 import { memoryCommand, conversationPrompt, meetingPrompt, notePrompt, parseLearned, recallText, type Learned } from './prompts'
@@ -35,10 +33,9 @@ const QUERY_MS = 1500
 const TIMELINE = 12
 
 type Deps = {
-  store: Pick<Store, 'db' | 'meeting' | 'notes' | 'folders' | 'folder' | 'folderMeetingIds' | 'createFolder' | 'offerFolder'>
+  store: Pick<Store, 'db' | 'meeting' | 'notes' | 'folders' | 'folder' | 'foldersOf' | 'folderMeetingIds' | 'createFolder' | 'offerFolder'>
   library: Pick<Library, 'turns' | 'conversation'>
   /** fork: notes the person writes in folders, learned from like meetings */
-  docs: Pick<DocStore, 'stamps' | 'doc' | 'list' | 'folderLinks'>
   /** fork: the folder list changed here (a suggested folder made): the windows and folder suggestions follow */
   foldersChanged?: () => void
   queue: Pick<Queue, 'enqueue'>
@@ -134,33 +131,31 @@ export function hookMemories(d: Deps) {
     if (learned.length) changed()
   }
 
-  /** finished meetings with a summary, and threads with answered turns, that changed since they were learned */
+  /**
+   * Finished meetings with a summary, notes with typed words and no summary (typed by hand, made from an uploaded file,
+   * or a note from before notes became meeting notes: learned again once it has one), and threads with answered turns,
+   * that changed since they were learned
+   */
   function pending(): Item[] {
     const out: Item[] = []
-    const meetings = d.store.db.prepare("SELECT m.id, n.enhanced, n.mine FROM meetings m JOIN notes n ON n.meeting_id = m.id WHERE m.trashed_at IS NULL AND m.state IN ('done', 'stopped') AND n.enhanced IS NOT NULL AND TRIM(n.enhanced) != ''").all() as Array<Record<string, unknown>>
+    const meetings = d.store.db.prepare(`SELECT m.id, n.enhanced, n.mine FROM meetings m JOIN notes n ON n.meeting_id = m.id WHERE m.trashed_at IS NULL AND (
+      (m.state IN ('done', 'stopped') AND TRIM(coalesce(n.enhanced, '')) != '') OR (m.state = 'prepared' AND TRIM(coalesce(n.enhanced, '')) = '' AND TRIM(n.mine) != ''))`).all() as Array<Record<string, unknown>>
     for (const r of meetings) {
-      const id = String(r.id), key = `meeting:${id}`, stamp = hash(`${r.enhanced}\0${r.mine}`)
+      const id = String(r.id), key = `meeting:${id}`, stamp = learnStamp(r.enhanced == null ? null : String(r.enhanced), String(r.mine))
       if (memories.learned(key) !== stamp) out.push({ key, stamp, meetingId: id, ask: async (llm) => {
         const m = d.store.meeting(id), n = d.store.notes(id)
-        if (!m || !n.enhanced?.trim()) return undefined
-        const people = m.attendees.map((a) => a.name).filter(Boolean)
-        const known = await knownFor(n.enhanced.slice(0, 6000), people)
+        if (!m || !(n.enhanced?.trim() || n.mine.trim())) return undefined
         // the rest of the model's window, less what it knows and writes (about 3 characters a token)
         const room = Math.max(4000, (llm.contextSize - 3000) * 3)
-        return { known, maxTokens: 900, source: { type: 'meeting', id, title: m.title, at: m.startedAt },
+        const source: Source = { type: 'meeting', id, title: m.title, at: m.startedAt }
+        if (!n.enhanced?.trim()) {
+          const known = await knownFor(n.mine.slice(0, 6000), [])
+          return { known, maxTokens: 700, source, prompt: notePrompt({ title: m.title, date: day(m.startedAt), kind: 'note', folders: d.store.foldersOf(id).map((f) => f.name), body: n.mine.slice(0, room) }, known, d.me()) }
+        }
+        const people = m.attendees.map((a) => a.name).filter(Boolean)
+        const known = await knownFor(n.enhanced.slice(0, 6000), people)
+        return { known, maxTokens: 900, source,
           prompt: meetingPrompt({ title: m.title, date: day(m.startedAt), people, summary: n.enhanced.slice(0, room), mine: n.mine.slice(0, room / 4) }, known, d.me()) }
-      } })
-    }
-    // a note is stamped by when it last changed (every save moves it), so its words aren't read until it is learned
-    for (const n of d.docs.stamps()) {
-      const id = n.id, key = `doc:${id}`, stamp = String(n.updatedAt)
-      if (memories.learned(key) !== stamp) out.push({ key, stamp, ask: async (llm) => {
-        const doc = d.docs.doc(id)
-        if (!doc?.body.trim()) return undefined
-        const known = await knownFor(doc.body.slice(0, 6000), [])
-        const room = Math.max(4000, (llm.contextSize - 3000) * 3)
-        return { known, maxTokens: 700, source: { type: 'note', id, title: docTitle(doc), at: doc.updatedAt },
-          prompt: notePrompt({ title: doc.title, date: day(doc.updatedAt), kind: doc.kind, folders: doc.folders.map((f) => f.name), body: doc.body.slice(0, room) }, known, d.me()) }
       } })
     }
     const threads = d.store.db.prepare("SELECT conversation_id, MAX(id) AS last FROM conversation_turns WHERE answer != '' AND stopped = 0 GROUP BY conversation_id").all() as Array<Record<string, unknown>>
@@ -195,13 +190,15 @@ export function hookMemories(d: Deps) {
     const out: Places = new Map()
     const put = (key: string, id: unknown, name: unknown) => { const list = out.get(key) ?? []; list.push({ id: String(id), name: String(name) }); out.set(key, list) }
     for (const r of meetingPlaces.all() as Array<Record<string, unknown>>) put(`meeting:${r.meeting_id}`, r.id, r.name)
-    for (const l of d.docs.folderLinks()) put(`note:${l.docId}`, l.folderId, l.name)
     return out
   }
   /** a folder's facts, and a hash of them (with its name) that says when its summary is out of date */
   function factsOf(folder: { id: string; name: string }, all = memories.facts(), where = places()) {
     const facts = folderFacts(all, folder, where)
-    return { facts, stamp: hash(`${folder.name}\0${facts.map((f) => `${f.id}:${f.updatedAt}`).sort().join(',')}`) }
+    // fork: the person's context for the folder is part of what it is written from: changing it writes it again
+    const context = memories.folderContext(folder.id)
+    // v2: summaries mark the facts behind each sentence, so ones written before are written again once
+    return { facts, context, stamp: hash(`v2\0${folder.name}\0${context ? `${context}\0` : ''}${facts.map((f) => `${f.id}:${f.updatedAt}`).sort().join(',')}`) }
   }
   /**
    * By folder looked at before: facts learned (or heard again) and meetings filed there since. The person's own note
@@ -218,33 +215,45 @@ export function hookMemories(d: Deps) {
     }
     return out
   }
+  const summaryKey = (folderId: string) => `folder-summary:${folderId}`
+  /**
+   * One folder's "where it stands" written (again) on the local model, its [n] marks kept as the facts they name; the
+   * windows are told when it starts (it shows as writing) and when it is done. Nothing when one is already on its way.
+   */
+  function writeSummary(folder: { id: string; name: string }, facts: Fact[], stamp: string, context = ''): Promise<void> {
+    const key = summaryKey(folder.id)
+    if (queued.has(key)) return Promise.resolve()
+    queued.add(key)
+    d.changed()
+    return d.queue.enqueue(async (signal) => {
+      const llm = await d.model.llm(signal)
+      const { prompt, given } = folderSummaryPrompt(folder.name, facts, day, context)
+      const answer = await llm.chat(prompt, () => {}, { maxTokens: 360, temperature: 0.2 })
+      const { text, cites } = citeSummary(tidySummary(answer), given)
+      if (!signal.aborted && text) memories.setSummary(folder.id, stamp, text, { cites })
+    }, 'folder').catch((e) => console.error('could not write the overview of folder', folder.id, e)).finally(() => { queued.delete(key); d.changed() })
+  }
   /**
    * Each folder whose facts changed and then stayed the same for a sweep gets its "where it stands" written again,
-   * one background job each (all at once when forced); a folder with no facts left has none.
+   * one background job each (all at once when forced); a folder with no facts left has none, and the person's own
+   * words stay until they ask for a rewrite.
    */
   function summarize(force = false): Promise<void> {
     const all = memories.facts(), where = places()
     const jobs: Promise<void>[] = []
     let cleared = false
     for (const folder of d.store.folders()) {
-      const { facts, stamp } = factsOf(folder, all, where)
-      const key = `folder-summary:${folder.id}`
+      const { facts, stamp, context } = factsOf(folder, all, where)
+      const key = summaryKey(folder.id)
       const had = memories.summary(folder.id)
+      if (had?.edited) continue
       if (!facts.length) { if (had) { memories.clearSummary(folder.id); cleared = true } continue }
       if (had?.stamp === stamp) continue
       const settled = force || seen.get(key) === stamp
       seen.set(key, stamp)
-      if (!settled || queued.has(key)) continue
-      queued.add(key)
-      jobs.push(d.queue.enqueue(async (signal) => {
-        const llm = await d.model.llm(signal)
-        const newest = [...facts].sort((a, b) => factDate(b) - factDate(a))
-        const answer = await llm.chat(folderSummaryPrompt(folder.name, newest, day), () => {}, { maxTokens: 300, temperature: 0.2 })
-        const text = tidySummary(answer)
-        if (!signal.aborted && text) memories.setSummary(folder.id, stamp, text)
-      }, 'folder').catch((e) => console.error('could not write the overview of folder', folder.id, e)).finally(() => { queued.delete(key) }))
+      if (settled) jobs.push(writeSummary(folder, facts, stamp, context))
     }
-    if (jobs.length || cleared) changed()
+    if (cleared) changed()
     return Promise.all(jobs).then(() => { if (jobs.length) changed() })
   }
 
@@ -291,8 +300,11 @@ export function hookMemories(d: Deps) {
       const named = namedFolders(question, d.store.folders()).slice(0, 2)
       const everything = named.length ? memories.facts() : [], where = named.length ? places() : new Map()
       const folders = named.map((folder) => {
-        const decisions = folderFacts(everything, folder, where).filter((f) => f.kind === 'decision' && !f.supersededBy).sort((a, b) => factDate(b) - factDate(a))
-        const summary = memories.summary(folder.id)?.text
+        const { facts, stamp } = factsOf(folder, everything, where)
+        const decisions = facts.filter((f) => f.kind === 'decision' && !f.supersededBy).sort((a, b) => factDate(b) - factDate(a))
+        // the person's own summary, once newer facts came in, may say what no longer holds: the decisions speak instead
+        const s = memories.summary(folder.id)
+        const summary = s && !(s.edited && s.stamp !== stamp) ? s.text : undefined
         return summary || decisions.length ? folderRecallText(folder.name, summary, decisions, day) : ''
       }).filter(Boolean)
       return [recallText(all.filter((f) => pick.has(f.id)), day), ...folders].filter(Boolean).join('\n\n')
@@ -320,15 +332,46 @@ export function hookMemories(d: Deps) {
     overview(folderId: string): FolderOverview | undefined {
       const folder = d.store.folder(folderId)
       if (!folder) return undefined
-      const { facts } = factsOf(folder)
+      const all = memories.facts()
+      const { facts, stamp } = factsOf(folder, all)
       const s = memories.summary(folderId)
+      const byId = new Map(all.map((f) => [f.id, f]))
+      const summary = s ? { text: s.text, at: s.at, edited: s.edited, stale: s.stamp !== stamp, cites: s.cites.map((id) => byId.get(id) ?? null) } : null
       // newest first, and the timeline shows at most 12 things: no more meetings are read than that
       const meetings = d.store.folderMeetingIds(folderId).slice(0, TIMELINE).flatMap((id) => { const m = d.store.meeting(id); return m ? [{ id, title: m.title, at: m.startedAt }] : [] })
-      const notes = d.docs.list(folderId).map((n) => ({ id: n.id, title: docTitle(n), at: n.updatedAt }))
       const seenAt = memories.seenAt(folderId)
       const names = selfNames([d.me()])
-      return overviewOf({ folderId, facts, summary: s ? { text: s.text, at: s.at } : null, writing: queued.has(`folder-summary:${folderId}`), meetings, notes,
+      return overviewOf({ folderId, facts, summary, context: memories.folderContext(folderId), writing: queued.has(summaryKey(folderId)), meetings,
         seenAt, fresh: seenAt == null ? 0 : freshSince([folder], new Map([[folderId, seenAt]]), facts)[folderId] ?? 0, mine: (subject) => isMine(subject, names) })
+    },
+    /** fork: a folder's "where it stands" written again now, from its facts as they are (an edit of the person's is replaced) */
+    rewriteSummary(folderId: string): Promise<void> {
+      const folder = d.store.folder(folderId)
+      if (!folder) return Promise.resolve()
+      const { facts, stamp, context } = factsOf(folder)
+      return facts.length ? writeSummary(folder, facts, stamp, context) : Promise.resolve()
+    },
+    /**
+     * fork: what the person says about a folder, read whenever its overview is written; saving it writes the overview
+     * again now (unless the person wrote that themself). Blank removes it.
+     */
+    setContext(folderId: string, text: string): Promise<void> {
+      const folder = d.store.folder(folderId)
+      if (!folder) return Promise.resolve()
+      const words = text.trim()
+      if (words === memories.folderContext(folderId)) return Promise.resolve()
+      memories.setFolderContext(folderId, words)
+      d.changed()
+      return memories.summary(folderId)?.edited ? Promise.resolve() : api.rewriteSummary(folderId)
+    },
+    /** fork: the person's own "where it stands" for a folder; blank goes back to the written one at the next sweep */
+    editSummary(folderId: string, text: string) {
+      const folder = d.store.folder(folderId)
+      if (!folder) return
+      const words = text.replace(/\s+/g, ' ').trim()
+      if (!words) memories.clearSummary(folderId)
+      else memories.setSummary(folderId, factsOf(folder).stamp, words, { edited: true, cites: memories.summary(folderId)?.cites ?? [] })
+      d.changed()
     },
     /** fork: projects that keep coming up in meetings with no folder for them yet (overview.ts) */
     folderIdeas(): FolderIdea[] {
@@ -348,7 +391,12 @@ export function hookMemories(d: Deps) {
     seen(folderId: string) { memories.setSeen(folderId) },
     /** fork: by folder, how much is new since the person last looked (folders never looked at have nothing new) */
     fresh: (): Record<string, number> => freshSince(d.store.folders(), memories.seenAll()),
-    add(f: { kind: Kind; subject: string; text: string }): number { const id = memories.add({ ...f, sources: [fromYou()], edited: true }); changed(); return id },
+    /** a fact the person gives; added in a folder's overview (fork), it is filed in that folder */
+    add(f: { kind: Kind; subject: string; text: string }, folderId?: string): number {
+      const folder = folderId ? d.store.folder(folderId) : undefined
+      const source: Source = folder ? { type: 'folder', id: folder.id, title: folder.name, at: Date.now() } : fromYou()
+      const id = memories.add({ ...f, sources: [source], edited: true }); changed(); return id
+    },
     edit(id: number, f: { kind?: Kind; subject?: string; text?: string }) { memories.update(id, { ...f, edited: true }); if (f.text !== undefined) vectors?.delete(id); changed() },
     remove(id: number) { memories.remove(id); vectors?.delete(id); changed() },
     pending: () => left,

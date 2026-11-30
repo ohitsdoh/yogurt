@@ -19,6 +19,7 @@ import { Modal, ModalClose } from '../components/Modal'
 import { NotesModelWait } from '../components/NotesModelWait'
 import { SummaryWaiting } from '../components/SummaryWaiting'
 import { Editor } from '../components/Editor'
+import { NoteFiles } from '../components/NoteFiles'
 import { mergeNoteView } from '../noteMerge'
 import { Transcript } from '../components/Transcript'
 import { Ask } from '../components/Chat'
@@ -431,6 +432,9 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
                 <button data-testid="note-restore" onClick={() => void window.yogurt.meetings.restore(id)} className="workspace-button"><RotateCcw size={13} aria-hidden="true" />{t('Restore')}</button>
               </div>
             )}
+
+          {/* fork: the files this note was made from (components/NoteFiles.tsx) */}
+          <NoteFiles meetingId={id} />
 
           <div ref={primaryTabs} className="note-primary-tabs" data-summary-arriving={finishRequested && hasEnhanced && !reducedMotion}>
             <div role="tablist" aria-label={t('Meeting view')} className="contents">

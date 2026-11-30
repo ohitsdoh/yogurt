@@ -1,5 +1,5 @@
 import { InlineError } from '../components/InlineError'
-import { Folder as FolderIcon, Plus } from '../components/Icons'
+import { Folder as FolderIcon, Plus, Upload } from '../components/Icons'
 import { LoadingContent } from '../components/LoadingContent'
 import { LibraryEmpty, MeetingListLoading } from './Home'
 import { useEffect, useRef, useState } from 'react'
@@ -13,12 +13,15 @@ import { AddMeetingsDialog } from '../components/AddMeetingsDialog'
 import { keys, onMac } from '../keys'
 import { toasts } from '../components/TrashToast'
 import { StartRecording } from '../components/StartRecording'
-import { FolderDocs } from './Docs'
+import { useFileUpload } from '../components/FileUpload'
 import { FolderOverview } from './FolderOverview'
 import { FolderTodos } from './Todos'
 import { SuggestedMeetings } from '../components/SuggestedFolders'
 
-/** A folder's page: its name (click to rename), its notes (fork: screens/Docs.tsx) and its meetings, newest first, as on Meetings */
+/**
+ * A folder's page: its name (click to rename) and its notes, newest first, as on Meetings. Fork: one kind of note: typed,
+ * recorded, or made from an uploaded file (Upload, or a file dropped anywhere on the page; components/FileUpload.tsx).
+ */
 export function Folder({ folder, open, go, onUploaded }: { folder: FolderRow; open: (id: string) => void; go: (route: string) => void; onUploaded: (id: string) => void }) {
   const [appearance, setAppearance] = useState(false)
   const [picker, setPicker] = useState(false)
@@ -40,15 +43,19 @@ export function Folder({ folder, open, go, onUploaded }: { folder: FolderRow; op
     catch { toasts.add({ title: t("Yogurt couldn't start the notes. Try again in a moment.") }) }
     finally { createPending.current = false; setCreating(false) }
   }
+  // one file opens its note; several stay here, where they now are
+  const files = useFileUpload({ folderId: folder.id, onUploaded: r => { if (r.meetingIds.length === 1) open(r.meetingIds[0]) } })
   const past = usePastNotes(folder.id)
   const day = useDay()
-  return <div data-testid="folder-page" className="native-folder">
+  return <div data-testid="folder-page" className="native-folder" data-drop-over={files.over || undefined} {...files.drop}>
+    {files.field}
     <StartRecording folderId={folder.id} onUploaded={onUploaded} emptyActions={emptyActions} />
     <div className="native-library" ref={past.setRoot} tabIndex={-1}>
       <div className="library-page-heading flex-wrap">
         <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3"><button className="folder-heading-icon" data-testid="folder-heading-icon" aria-label={t('Change icon')} title={t('Change icon')} onClick={() => setAppearance(true)} data-folder-color={folder.color}><FolderGlyph appearance={folder} size={24} /></button><FolderTitle folder={folder} /></div>
         <div className="flex flex-wrap items-center gap-2">
-          <button id="folder-new-note" disabled={creating} aria-keyshortcuts={onMac() ? 'Meta+N' : 'Control+N'} title={`${t('New meeting note')} (${keys('⌘N')})`} className="workspace-button" onClick={() => void newNote()}>{t('New meeting note')}</button>
+          <button id="folder-new-note" disabled={creating} aria-keyshortcuts={onMac() ? 'Meta+N' : 'Control+N'} title={`${t('New note')} (${keys('⌘N')})`} className="workspace-button" onClick={() => void newNote()}>{t('New note')}</button>
+          <button data-testid="folder-upload" disabled={files.uploading} title="Upload files: each becomes a note, with its text and the original" className="workspace-button" onClick={files.pick}><Upload size={14} aria-hidden="true" />{files.uploading ? 'Uploading…' : 'Upload'}</button>
           <button ref={headerAdd} aria-haspopup="dialog" className="workspace-button" onClick={e => add(e.currentTarget)}><Plus size={14} aria-hidden="true" />{t('Add meetings')}</button>
         </div>
       </div>
@@ -56,13 +63,13 @@ export function Folder({ folder, open, go, onUploaded }: { folder: FolderRow; op
       {appearance && <FolderAppearanceDialog folder={folder} onDone={() => setAppearance(false)} />}
       <FolderOverview folderId={folder.id} go={go} />
       <FolderTodos folderId={folder.id} go={go} />
-      <FolderDocs folderId={folder.id} go={go} />
       <SuggestedMeetings folderId={folder.id} open={open} />
       {past.failed && !!past.cards?.length && <InlineError testId="meetings-read-error" retry={past.retry} />}
       <LoadingContent pending={!past.cards && !past.failed} testId="meetings-loading" skeleton={<MeetingListLoading showFolders={false} />} className="library-load">{!past.cards?.length ? <LibraryEmpty testId="folder-empty" icon={<FolderIcon size={28} aria-hidden="true" />} title={t('No meetings here yet')} description={t('Notes and recordings started here are saved in this folder.')} retry={past.failed ? past.retry : undefined}>
         <div className="flex flex-wrap justify-center gap-2" ref={setEmptyActions}>
           <button aria-haspopup="dialog" className="workspace-button" onClick={e => add(e.currentTarget)}>{t('Add meetings')}</button>
-          <button className="workspace-button" disabled={creating} onClick={() => void newNote()}>{t('New meeting note')}</button>
+          <button className="workspace-button" disabled={creating} onClick={() => void newNote()}>{t('New note')}</button>
+          <button className="workspace-button" disabled={files.uploading} onClick={files.pick}>Upload</button>
         </div>
       </LibraryEmpty> : <PastNotes showFolders={false} cards={past.cards ?? []} day={day} more={past.more} sentinel={past.setSentinel} onOpen={open} />}</LoadingContent>
     </div>

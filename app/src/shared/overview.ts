@@ -10,8 +10,13 @@ export type DecisionEntry = { fact: Fact; folders: Array<{ id: string; name: str
 export type TimelineItem = { type: 'meeting' | 'note' | 'decision'; id: string; title: string; at: number }
 export type FolderOverview = {
   folderId: string
-  /** "where it stands", written by the model from the folder's facts; null until there is one */
-  summary: { text: string; at: number } | null
+  /**
+   * "where it stands", written by the model from the folder's facts (or by the person: edited); null until there is
+   * one. Its [n] marks point at cites[n - 1] (null for a fact since removed). stale: facts changed since it was written.
+   */
+  summary: { text: string; at: number; edited: boolean; stale: boolean; cites: Array<Fact | null> } | null
+  /** fork: what the person says about the folder (background, who's who, what matters), read when the summary is written; '' for none */
+  context: string
   /** a new summary is being written */
   writing: boolean
   /** how many facts belong to the folder */

@@ -1,4 +1,4 @@
-import { mergeDocs } from './docs/store'
+import { migrateDocs } from './docs/migrate'
 import { readDraftLines } from './store'
 import { segmentSpeaker } from './speakerName'
 import { migrateMeetingChats } from './library/store'
@@ -95,7 +95,7 @@ export function mergeBackup(into: DatabaseSync, from: DatabaseSync): { added: st
   const { add, skipped } = newIds(into, from)
   const chats = newIds(into, from, 'conversations').add
   const folders = tables(from).has('folder_meetings') ? newIds(into, from, 'folders').add : []
-  // fork: notes (docs/store.ts mergeDocs) come along on their own
+  // fork: an older backup's notes and logs (docs/migrate.ts) come along on their own
   const notes = tables(from).has('docs')
   if (!add.length && !chats.length && !folders.length && !notes && !tables(from).has('people') && !tables(from).has('own_emails')) return { added: [], skipped }
   // a backup from when voices had letters (Speaker A, B): those lines come in as Them, as this database's own did
@@ -124,7 +124,8 @@ export function mergeBackup(into: DatabaseSync, from: DatabaseSync): { added: st
       }
     }
     for (const id of chats) for (const p of chatTables) for (const row of p.read.all(id) as Row[]) p.write.run(...p.cols.map((c) => row[c]))
-    if (notes) mergeDocs(into, from)
+    // fork: an older backup's notes and logs come in as meeting notes, as this database's own did (docs/migrate.ts)
+    if (notes) migrateDocs(into, from)
     // a folder new here holds every meeting it held in the backup, meetings already here too (nothing of theirs changes)
     const link = into.prepare('INSERT OR IGNORE INTO folder_meetings (folder_id, meeting_id, added_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM meetings WHERE id = ?)')
     for (const fid of folders) {

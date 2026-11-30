@@ -83,31 +83,18 @@
 .ask-edit textarea { width:100%;padding:10px 12px;border:1px solid var(--accent);border-radius:12px;background:transparent;color:var(--ink);font:inherit;resize:vertical; }
 .ask-edit-actions { display:flex;justify-content:flex-end;gap:8px; }
 
-/* Fork addition: notes (screens/Docs.tsx): a folder's Notes section, the notes list, and one note's page */
+/* Fork addition: sections on a folder's page (to-dos, suggested meetings): their heading and rows */
 .doc-section { margin:4px 0 20px; }
 .doc-section-head { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 8px 4px; }
 .doc-section-head h2 { font-size:11px;font-weight:600;letter-spacing:.02em;text-transform:uppercase;color:var(--muted); }
-.doc-section-actions { display:flex;gap:4px; }
 .doc-empty { padding:4px 8px 8px;font-size:13px;color:var(--muted); }
 .doc-list { display:flex;flex-direction:column; }
 .doc-row { display:flex;align-items:center;gap:12px;width:100%;padding:8px;border-radius:10px;text-align:start; }
 .doc-row:hover,.doc-row:focus-visible { background:var(--card);outline:none; }
-.doc-row-icon { display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;background:var(--control);color:var(--muted); }
 .doc-row-text { flex:1;min-width:0;display:flex;flex-direction:column; }
 .doc-row-text strong { font-size:14px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .doc-row-text span { font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.doc-row-folders { flex:none;max-width:30%;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .doc-row-time { flex:none;font-size:12px;color:var(--muted); }
-.doc-page { max-width:760px;margin-inline:auto;padding:8px 0 48px; }
-.doc-head { margin-bottom:12px; }
-.doc-title { width:100%;background:transparent;border:0;outline:none;font-size:26px;font-weight:600;color:var(--ink); }
-.doc-title::placeholder { color:var(--muted); }
-.doc-meta { display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px; }
-.doc-kind { display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--muted); }
-.doc-delete { margin-inline-start:auto; }
-.doc-entry { display:flex;gap:8px;margin:4px 0 16px; }
-.doc-entry input { flex:1;min-width:0;height:34px;padding-inline:10px;border:1px solid var(--line);border-radius:8px;background:transparent;color:var(--ink);font-size:14px;outline:none; }
-.doc-entry input:focus-visible { border-color:var(--accent); }
 
 /* Fork addition: a folder's overview (screens/FolderOverview.tsx), above its notes */
 .folder-overview { margin:4px 0 20px;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 35%,transparent);border-radius:12px;background:color-mix(in srgb,var(--accent) 6%,transparent); }
@@ -157,3 +144,38 @@
 .todo-input { width:100%;font-size:14px;line-height:1.45;background:transparent;border:0;border-bottom:1px solid var(--accent);outline:none;color:var(--ink); }
 .todo-from { font-size:12px;color:var(--muted); }
 .todo-done-toggle { margin:6px 8px 2px;font-size:12px; }
+/* a folder's "where it stands": its fact marks, and editing it (FolderOverview.tsx) */
+.folder-overview-cite { margin-inline:1px;padding:0 3px;border-radius:4px;font-size:10px;line-height:1;color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent); }
+button.folder-overview-cite:hover { background:color-mix(in srgb,var(--accent) 24%,transparent); }
+.folder-overview-standing-actions { display:flex;gap:12px;margin-top:4px;font-size:12px; }
+.folder-overview-standing-actions .text-action { display:inline-flex;align-items:center;gap:4px;color:var(--muted); }
+.folder-overview-standing-actions .text-action:hover { color:var(--ink); }
+.folder-overview-edit textarea { width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px;line-height:1.5;resize:vertical;outline:none; }
+.folder-overview-edit textarea:focus-visible { border-color:var(--accent); }
+.folder-overview-edit-actions { display:flex;justify-content:flex-end;gap:8px;margin:6px 0 4px; }
+/* editing a folder's decisions and commitments in place (FolderOverview.tsx) */
+.folder-overview-fact-actions { display:inline-flex;gap:0;margin-inline-start:4px;vertical-align:middle;opacity:0;pointer-events:none;transition:opacity var(--dur-micro) var(--ease-out); }
+.folder-overview-fact:hover .folder-overview-fact-actions,.folder-overview-fact:focus-within .folder-overview-fact-actions { opacity:1;pointer-events:auto; }
+.folder-overview-fact-actions .workspace-icon { width:22px;height:22px; }
+.folder-overview-fact-form { display:flex;gap:6px;margin:2px 0; }
+.folder-overview-fact-form input { flex:1;min-width:0;height:30px;padding-inline:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font-size:13px;outline:none; }
+.folder-overview-fact-form input:focus-visible { border-color:var(--accent); }
+.folder-overview-add { display:inline-flex;align-items:center;gap:3px; }
+
+/* Fork addition: uploads (components/FileUpload.tsx, NoteFiles.tsx): a drop target lights up while files are over it */
+[data-drop-over] { outline:2px dashed var(--accent);outline-offset:-6px;background:var(--accent-soft); }
+.ask-box[data-drop-over] { outline-offset:2px; }
+.ask-attach { flex:none;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:14px;color:var(--muted); }
+.ask-attach:is(:hover,:focus-visible):not(:disabled) { color:var(--ink); }
+.ask-attach:disabled { opacity:.45; }
+.note-files { display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px; }
+.note-file { display:flex;align-items:center;gap:2px;border:1px solid var(--line);border-radius:10px;padding-inline-end:2px;max-width:100%; }
+.note-file-open { display:flex;align-items:center;gap:8px;min-width:0;padding:6px 6px 6px 10px;border-radius:9px;font-size:13px;color:var(--ink); }
+.note-file-open:is(:hover,:focus-visible) { background:var(--card);outline:none; }
+.note-file-open [data-icon=Paperclip] { flex:none;color:var(--muted); }
+.note-file-badge { flex:none;padding:1px 5px;border-radius:5px;background:var(--accent-soft);color:var(--accent);font-size:10px;font-weight:600;letter-spacing:.02em; }
+.note-file-name { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.note-file-size { flex:none;font-size:12px;color:var(--muted); }
+/* Fork addition: a folder's context, read when its overview is written (FolderOverview.tsx) */
+p.folder-overview-context { margin-top:6px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden; }
+div.folder-overview-context { margin-top:8px; }

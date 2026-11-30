@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 
 /**
@@ -18,6 +19,12 @@ const toFact = (r: Row): Fact => ({
   ...(r.superseded_by == null ? {} : { supersededBy: Number(r.superseded_by) }),
 })
 
+/**
+ * How a meeting note is marked as learned: by its summary and typed words, so a change to either reads it again. A note
+ * with no summary (typed, or made from a file) is stamped by its words alone.
+ */
+export const learnStamp = (enhanced: string | null, mine: string): string => createHash('sha1').update(`${enhanced ?? ''}\0${mine}`).digest('hex')
+
 export class MemoryStore {
   constructor(private db: DatabaseSync, private now = Date.now) {
     // these tables were brain_facts and brain_learned before the rename: what was learned then carries over
@@ -31,9 +38,14 @@ export class MemoryStore {
       CREATE TABLE IF NOT EXISTS memories_folder_summaries (folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
         stamp TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS memories_dismissed_folders (name TEXT PRIMARY KEY, at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS memories_folder_seen (folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE, at INTEGER NOT NULL);`)
+      CREATE TABLE IF NOT EXISTS memories_folder_seen (folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE, at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS memories_folder_context (folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE, text TEXT NOT NULL, at INTEGER NOT NULL);`)
     // fork: a decision replaced by a later one points at it, and stays as history
     if (!(db.prepare('PRAGMA table_info(memories_facts)').all() as Row[]).some((c) => c.name === 'superseded_by')) db.exec('ALTER TABLE memories_facts ADD COLUMN superseded_by INTEGER')
+    // fork: a summary the person edited is theirs (never written over); the facts its [n] marks point at, in order
+    const summaryCols = (db.prepare('PRAGMA table_info(memories_folder_summaries)').all() as Row[]).map((c) => c.name)
+    if (!summaryCols.includes('edited')) db.exec('ALTER TABLE memories_folder_summaries ADD COLUMN edited INTEGER NOT NULL DEFAULT 0')
+    if (!summaryCols.includes('cites')) db.exec("ALTER TABLE memories_folder_summaries ADD COLUMN cites TEXT NOT NULL DEFAULT '[]'")
   }
 
   facts(): Fact[] { return (this.db.prepare(`SELECT ${COLUMNS} FROM memories_facts ORDER BY updated_at DESC, id DESC`).all() as Row[]).map(toFact) }
@@ -84,14 +96,18 @@ export class MemoryStore {
   /** what a source was last learned from (a hash, or the last turn learned), so only what changed is read again */
   learned(source: string): string | undefined { return (this.db.prepare('SELECT stamp FROM memories_learned WHERE source = ?').get(source) as Row | undefined)?.stamp as string | undefined }
   setLearned(source: string, stamp: string) { this.db.prepare('INSERT INTO memories_learned (source, stamp, at) VALUES (?, ?, ?) ON CONFLICT(source) DO UPDATE SET stamp = excluded.stamp, at = excluded.at').run(source, stamp, this.now()) }
-  /** a folder's "where it stands" (overview.ts), and the facts it was written from (a hash) */
-  summary(folderId: string): { text: string; at: number; stamp: string } | undefined {
-    const r = this.db.prepare('SELECT text, at, stamp FROM memories_folder_summaries WHERE folder_id = ?').get(folderId) as Row | undefined
-    return r && { text: String(r.text), at: Number(r.at), stamp: String(r.stamp) }
+  /**
+   * A folder's "where it stands" (overview.ts): the facts it was written from (a hash), whether the person wrote it
+   * themself, and the fact ids its [1], [2]… marks point at.
+   */
+  summary(folderId: string): { text: string; at: number; stamp: string; edited: boolean; cites: number[] } | undefined {
+    const r = this.db.prepare('SELECT text, at, stamp, edited, cites FROM memories_folder_summaries WHERE folder_id = ?').get(folderId) as Row | undefined
+    return r && { text: String(r.text), at: Number(r.at), stamp: String(r.stamp), edited: Number(r.edited) === 1, cites: JSON.parse(String(r.cites)) as number[] }
   }
-  setSummary(folderId: string, stamp: string, text: string) {
-    this.db.prepare(`INSERT INTO memories_folder_summaries (folder_id, stamp, text, at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM folders WHERE id = ?)
-      ON CONFLICT(folder_id) DO UPDATE SET stamp = excluded.stamp, text = excluded.text, at = excluded.at`).run(folderId, stamp, text, this.now(), folderId)
+  setSummary(folderId: string, stamp: string, text: string, o: { cites?: number[]; edited?: boolean } = {}) {
+    this.db.prepare(`INSERT INTO memories_folder_summaries (folder_id, stamp, text, at, edited, cites) SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM folders WHERE id = ?)
+      ON CONFLICT(folder_id) DO UPDATE SET stamp = excluded.stamp, text = excluded.text, at = excluded.at, edited = excluded.edited, cites = excluded.cites`)
+      .run(folderId, stamp, text, this.now(), o.edited ? 1 : 0, JSON.stringify(o.cites ?? []), folderId)
   }
   /** when the person last looked at a folder's page (for "new since you last looked") */
   seenAt(folderId: string): number | null {
@@ -107,6 +123,13 @@ export class MemoryStore {
   /** a suggested new folder the person turned down, by its name (lower case): not suggested again */
   dismissFolderName(name: string) { this.db.prepare('INSERT OR IGNORE INTO memories_dismissed_folders (name, at) VALUES (?, ?)').run(name, this.now()) }
   dismissedFolderNames(): Set<string> { return new Set((this.db.prepare('SELECT name FROM memories_dismissed_folders').all() as Row[]).map((r) => String(r.name))) }
+  /** fork: what the person says about a folder (background, who's who, what matters), read when its overview is written; '' for none */
+  folderContext(folderId: string): string { return String((this.db.prepare('SELECT text FROM memories_folder_context WHERE folder_id = ?').get(folderId) as Row | undefined)?.text ?? '') }
+  setFolderContext(folderId: string, text: string) {
+    if (!text) this.db.prepare('DELETE FROM memories_folder_context WHERE folder_id = ?').run(folderId)
+    else this.db.prepare('INSERT INTO memories_folder_context (folder_id, text, at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM folders WHERE id = ?) ON CONFLICT(folder_id) DO UPDATE SET text = excluded.text, at = excluded.at')
+      .run(folderId, text, this.now(), folderId)
+  }
   clearSummary(folderId: string) { this.db.prepare('DELETE FROM memories_folder_summaries WHERE folder_id = ?').run(folderId) }
   /** everything learned again from the start (Relearn) */
   forgetLearned() { this.db.prepare('DELETE FROM memories_learned').run() }

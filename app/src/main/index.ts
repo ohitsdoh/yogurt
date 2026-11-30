@@ -70,8 +70,10 @@ import { hookOtherSide } from './callNames/onlyOther'
 import { setNotesSaver } from './askNotes'
 import { hookMemories } from './memories'
 import { hookMemoriesIpc } from './memories/ipc'
-import { DocStore } from './docs/store'
-import { hookDocsIpc } from './docs/ipc'
+import { migrateDocs } from './docs/migrate'
+import { FileStore } from './files/store'
+import { hookFilesIpc } from './files/ipc'
+import { fileReader } from './files/reader'
 import { TodoStore } from './todos/store'
 import { hookTodos } from './todos'
 import { hookTodosIpc } from './todos/ipc'
@@ -808,11 +810,14 @@ app.whenReady().then(() => {
   // chat across meetings: every finished meeting chunked and embedded in the background, last in the queue
   const library = new Library(store.db)
   const indexer = createIndexer({ store, library, embedder, queue })
-  // fork: notes, files written in folders beside meetings (docs/), and their calls
-  const docs = new DocStore(store.db)
-  hookDocsIpc(ipcMain, { docs, changed: () => win?.webContents.send('docs:changed') })
+  // fork: notes and logs are meeting notes now: any left from before (or from a backup) become them (docs/migrate.ts)
+  try { const moved = migrateDocs(store.db); if (moved) console.info('NOTES', `${moved} notes and logs became meeting notes`) }
+  catch (e) { console.error('turning notes into meeting notes failed', e) }
+  // fork: uploaded files, each a note of its own with the original kept beside it (files/)
+  const fileStore = new FileStore(store.db, join(userDataDir(), 'meetings'))
+  hookFilesIpc(ipcMain, { files: fileStore, store, shell, read: fileReader(join(__dirname, 'extract.js')) })
   // fork: memories, learned from meetings and Ask threads (memories/), and its page's calls
-  const memories = hookMemories({ store, library, docs, foldersChanged: () => foldersChanged(), queue, model, embedder, me, changed: () => win?.webContents.send('memories:changed') })
+  const memories = hookMemories({ store, library, foldersChanged: () => foldersChanged(), queue, model, embedder, me, changed: () => win?.webContents.send('memories:changed') })
   memories.start()
   hookMemoriesIpc(ipcMain, memories)
   // fork: the person's to-dos, from each summary's next steps (todos/), and their calls

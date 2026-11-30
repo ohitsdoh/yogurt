@@ -40,9 +40,18 @@ describe('folder overview (fork: memories/overview.ts)', () => {
     expect(folderFacts([yes, no, me], acme, places)).toEqual([yes])
   })
   it('asks for a short, current summary and tidies the answer', () => {
-    const p = folderSummaryPrompt('Acme renewal', [fact('decision', 'Acme', 'Two-year term.', [meeting('kickoff')])], () => 'Nov 21')
+    const { prompt: p, given } = folderSummaryPrompt('Acme renewal', [fact('decision', 'Acme', 'Two-year term.', [meeting('kickoff')])], () => 'Nov 21')
+    expect(given).toHaveLength(1)
     expect(p).toContain('"Acme renewal"')
-    expect(p).toContain('- [decision] Acme: Two-year term. (Nov 21)')
+    expect(p).toContain('[1] (decision) Acme: Two-year term. (Nov 21)')
+    expect(p).toContain('never write "a survey"'.replace('never', 'Never'))
+    expect(p).toContain('End each sentence with the numbers of the facts it rests on')
+    expect(p).not.toContain('<context>')
+    // fork: the person's context for the folder steers it, and is never cited
+    const withContext = folderSummaryPrompt('Acme renewal', given, () => 'Nov 21', 'Priya is our champion; focus on pricing.').prompt
+    expect(withContext).toContain('<context>\nPriya is our champion; focus on pricing.\n</context>')
+    expect(withContext).toContain('never cite it')
+    expect(withContext.indexOf('</facts>')).toBeLessThan(withContext.indexOf('<context>'))
     expect(tidySummary('## Where it stands\nWhere it stands: "A two-year term\n is agreed."')).toBe('A two-year term is agreed.')
     expect(tidySummary('x '.repeat(500)).length).toBeLessThanOrEqual(701)
   })
@@ -109,5 +118,26 @@ describe('waiting on others (fork: overviewOf mine)', () => {
     const base = { folderId: acme.id, facts: [own, named, theirs], summary: null, writing: false, meetings: [], notes: [] }
     expect(overviewOf(base).commitments).toHaveLength(3)
     expect(overviewOf({ ...base, mine: (s: string) => s === 'Daniel Oh' }).commitments.map(f => f.text)).toEqual(['Draft the deck.'])
+  })
+})
+
+describe('summary citations (fork: memories/overview.ts)', () => {
+  it('renumbers the marks in order of first use, keeps the facts behind them, and drops marks naming nothing', async () => {
+    const { citeSummary } = await import('../src/main/memories/overview')
+    const { uncited } = await import('../src/shared/citations')
+    const a = fact('decision', 'Brand survey', 'The Q1 brand survey is re-fielded in January.', [meeting('sync', 20)])
+    const b = fact('project', 'Brand survey', 'Results looked implausible.', [meeting('kickoff', 10)])
+    const c = fact('commitment', 'Dan', 'Dan updates the brand list.', [meeting('sync', 20)])
+    const out = citeSummary('The survey is re-fielded in January [3][1]. Results were implausible [2] [9]. Dan owns the list [3, 3].', [a, b, c])
+    expect(out.text).toBe('The survey is re-fielded in January[1, 2]. Results were implausible[3]. Dan owns the list[1].')
+    expect(out.cites).toEqual([c.id, a.id, b.id])
+    expect(uncited(out.text)).toBe('The survey is re-fielded in January. Results were implausible. Dan owns the list.')
+    expect(citeSummary('No marks at all.', [a])).toEqual({ text: 'No marks at all.', cites: [] })
+    expect(citeSummary('Only made up [7].', [a])).toEqual({ text: 'Only made up.', cites: [] })
+  })
+  it('files a fact added in a folder there and nowhere else, whatever its subject', () => {
+    const added = fact('decision', 'Q1 pricing', 'Procurement handles the paperwork.', [{ type: 'folder', id: acme.id, title: 'Acme renewal', at: 5 }])
+    expect(folderFacts([added], acme, places)).toEqual([added])
+    expect(folderFacts([added], pricing, places)).toEqual([])
   })
 })

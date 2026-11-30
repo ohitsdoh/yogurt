@@ -98,7 +98,7 @@ test('recording from a folder files the note immediately and keeps it there afte
   try {
     const folder = await folderPage(page)
     const empty = page.getByTestId('folder-empty')
-    for (const name of ['Add meetings', 'New meeting note', 'Record']) {
+    for (const name of ['Add meetings', 'New note', 'Upload', 'Record']) {
       await expect(empty.getByRole('button', { name, exact: true })).toBeVisible()
     }
     await page.getByTestId('start-recording').click()

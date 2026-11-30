@@ -258,22 +258,20 @@ export type YogurtApi = {
     restore(id: number): Promise<boolean>
     onChange(cb: () => void): () => void
   }
-  /** fork: notes, files written in folders (main/docs/) */
-  docs: {
-    /** the notes in a folder, or every note */
-    list(folderId?: string): Promise<import('./docs').DocSummary[]>
-    get(id: string): Promise<import('./docs').Doc | null>
-    create(kind: import('./docs').DocKind, folderId?: string): Promise<import('./docs').Doc>
-    save(id: string, patch: { title?: string; body?: string }): Promise<boolean>
-    trash(id: string): Promise<boolean>
-    restore(id: string): Promise<boolean>
-    setFolder(id: string, folderId: string, on: boolean): Promise<boolean>
-    onChange(cb: () => void): () => void
+  /** fork: uploaded files, each a note of its own (main/files/) */
+  files: {
+    /** each file into a note of its own (in the folder when given); paths are found in preload */
+    upload(files: File[], target?: { folderId?: string }): Promise<import('./files').UploadResult>
+    /** the files a note holds */
+    list(meetingId: string): Promise<import('./files').NoteFile[]>
+    /** the original opened in the app the Mac uses for it, or shown in Finder (reveal); false when it is gone */
+    open(id: string, reveal?: boolean): Promise<boolean>
   }
   /** fork: memories (main/memories/) */
   memories: {
     get(): Promise<import('./memories').MemoriesView>
-    add(f: { kind: import('./memories').Kind; subject: string; text: string }): Promise<void>
+    /** fork: with a folderId, the fact is filed in that folder (added in its overview) */
+    add(f: { kind: import('./memories').Kind; subject: string; text: string; folderId?: string }): Promise<void>
     edit(id: number, f: { kind?: import('./memories').Kind; subject?: string; text?: string }): Promise<void>
     remove(id: number): Promise<void>
     relearn(o: { claude: boolean }): Promise<void>
@@ -281,6 +279,12 @@ export type YogurtApi = {
     folder(folderId: string): Promise<import('./overview').FolderOverview | null>
     /** fork: the person looked at a folder's page now */
     seen(folderId: string): Promise<void>
+    /** fork: a folder's "where it stands" written again now */
+    rewriteSummary(folderId: string): Promise<void>
+    /** fork: the person's own "where it stands" (kept over automatic rewrites); blank goes back to the written one */
+    editSummary(folderId: string, text: string): Promise<void>
+    /** fork: what the person says about a folder, read when its overview is written (it is written again now); blank removes it */
+    setContext(folderId: string, text: string): Promise<void>
     /** fork: by folder id, how much is new since the person last looked */
     fresh(): Promise<Record<string, number>>
     /** fork: projects that keep coming up in meetings with no folder yet */

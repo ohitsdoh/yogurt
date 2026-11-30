@@ -93,6 +93,19 @@ export function createFolderNote(folderId: string): Meeting {
   return m
 }
 
+/**
+ * Fork: a note made from an uploaded file (files/ipc.ts): named after it, its words as the notes, in a folder when
+ * one is given. A note like any other: it can be typed in, and record later. The windows hear of it from the caller
+ * (publishMeetingChange), once its file is in.
+ */
+export function createFileNote(o: { title: string; mine: string; folderId?: string }): Meeting {
+  if (!store) throw new Error('Meetings are not ready yet')
+  const m = store.createMeeting({ title: o.title, titleSource: 'user', startedAt: Date.now(), endedAt: null, eventId: null,
+    app: null, attendees: [], state: 'prepared', folderId: o.folderId })
+  if (o.mine) store.setNotes(m.id, { mine: o.mine })
+  return m
+}
+
 /** Prepare an agenda without opening the microphone or joining the post-recording recovery queue. */
 export function prepareMeeting(event: CalEvent): Meeting {
   if (!store) throw new Error('Meetings are not ready yet')

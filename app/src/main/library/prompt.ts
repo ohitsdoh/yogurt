@@ -1,7 +1,7 @@
 import { peopleRule } from '../notes/enhance'
 import { clock } from '../../shared/transcript'
 import type { Item } from './retrieve'
-import { CITE } from '../../shared/citations'
+import { uncited } from '../../shared/citations'
 import { aboutAsk } from '../askAbout'
 
 /**
@@ -55,7 +55,6 @@ function sourcesText(items: Item[]): string {
   return `These come from ${meetings} ${meetings === 1 ? 'meeting' : 'meetings'}.\n\n${parts.join('\n\n')}`
 }
 
-const uncited = (answer: string) => answer.replace(CITE, '').replace(/ +([.,;:!?])/g, '$1').replace(/ {2,}/g, ' ').trim()
 
 export type History = Array<{ question: string; answer: string }>
 

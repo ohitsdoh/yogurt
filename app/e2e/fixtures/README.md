@@ -19,3 +19,8 @@ sha256 of the source mp3s: `6cb289fa9a13cfc94b18e8a89159da687c60db88c2b6377311f9
 
 The speed check's clip, `app/resources/speed/clip.wav`, is John F. Kennedy's inaugural address (1961), a work of the
 United States government and in the public domain; its source is in `app/resources/speed/README.txt`.
+
+# Test PDF
+
+`agreement.pdf` (fork: uploads, `test/files.test.ts` and `e2e/upload.spec.ts`) is a one-page PDF written by hand:
+two lines of uncompressed Helvetica text, "Master services agreement" and "Term: 24 months".

@@ -664,7 +664,7 @@
   "You can get a reminder when Yogurt detects a call.": "Kérhetsz emlékeztetőt, amikor a Yogurt hívást észlel.",
   "Add meetings": "Megbeszélések hozzáadása",
   "Add meetings to {folder}": "Megbeszélések hozzáadása a következő mappához: {folder}",
-  "New meeting note": "Új megbeszélésjegyzet",
+  "New note": "Új jegyzet",
   "In this folder": "Ebben a mappában",
   "Notes and recordings started here are saved in this folder.": "Az itt elkezdett jegyzetek és felvételek ebbe a mappába kerülnek.",
   "You can use calendar events to add meeting titles and attendees to your notes.": "A naptáreseményekből címeket és résztvevőket adhatsz a jegyzetekhez.",

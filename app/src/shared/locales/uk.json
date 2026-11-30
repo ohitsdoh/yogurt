@@ -704,7 +704,7 @@
   "You can get a reminder when Yogurt detects a call.": "Можна отримувати нагадування, коли Yogurt виявляє дзвінок.",
   "Add meetings": "Додати зустрічі",
   "Add meetings to {folder}": "Додати зустрічі до папки {folder}",
-  "New meeting note": "Нова нотатка зустрічі",
+  "New note": "Нова нотатка",
   "In this folder": "У цій папці",
   "Notes and recordings started here are saved in this folder.": "Нотатки й записи, які ви почнете тут, зберігатимуться в цій папці.",
   "You can use calendar events to add meeting titles and attendees to your notes.": "Можна додавати назви зустрічей та учасників до нотаток із подій календаря.",

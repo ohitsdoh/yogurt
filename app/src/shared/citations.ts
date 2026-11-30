@@ -7,6 +7,8 @@ import { mdToDoc, type PMNode } from './markdown'
 
 /** one [1] or [1, 2] */
 export const CITE = /\[(\d+(?:\s*,\s*\d+)*)\]/g
+/** text with its citations left out, the space they leave tidied (Ask's history, and fork: a folder's summary for Ask) */
+export const uncited = (text: string) => text.replace(CITE, '').replace(/ +([.,;:!?])/g, '$1').replace(/ {2,}/g, ' ').trim()
 /** citations side by side ("[1][2] [3]"), or listed ("[1], [2] and [3]"): read as one */
 const RUN = /\[\d+(?:\s*,\s*\d+)*\](?:\s*(?:,|;|&|and)?\s*\[\d+(?:\s*,\s*\d+)*\])*/g
 /** with this many meetings or more found, a citation naming most of them is a pile, not a source */

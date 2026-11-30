@@ -634,7 +634,7 @@
   "You can get a reminder when Yogurt detects a call.": "คุณรับการเตือนได้เมื่อ Yogurt ตรวจพบสาย",
   "Add meetings": "เพิ่มการประชุม",
   "Add meetings to {folder}": "เพิ่มการประชุมไปยัง {folder}",
-  "New meeting note": "โน้ตการประชุมใหม่",
+  "New note": "โน้ตใหม่",
   "In this folder": "อยู่ในโฟลเดอร์นี้",
   "Notes and recordings started here are saved in this folder.": "โน้ตและการบันทึกที่คุณเริ่มที่นี่จะถูกเก็บไว้ในโฟลเดอร์นี้",
   "You can use calendar events to add meeting titles and attendees to your notes.": "คุณใช้กิจกรรมในปฏิทินเพิ่มชื่อการประชุมและผู้เข้าร่วมลงในโน้ตได้",

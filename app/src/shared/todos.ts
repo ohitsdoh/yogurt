@@ -1,4 +1,3 @@
-import { docPreview } from './docs'
 
 /**
  * Fork addition: the person's own to-dos (main/todos/). After each meeting, the summary's "Next steps" lines that are
@@ -68,4 +67,11 @@ export function myNextSteps(markdown: string, names: string[]): string[] {
     if (text && !seen.has(key)) { seen.add(key); out.push(text) }
   }
   return out
+}
+
+/** the first words of Markdown as plain text, for a list: no Markdown marks, one line */
+function docPreview(body: string, max = 140): string {
+  const plain = body.replace(/```[\s\S]*?```/g, ' ').replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s{0,3}(?:#{1,6}|[-*+]|\d+[.)]|>)\s+/gm, '')
+    .replace(/[*_`~]+/g, '').replace(/\s+/g, ' ').trim()
+  return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain
 }

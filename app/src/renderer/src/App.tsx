@@ -16,7 +16,6 @@ import { TrashToast } from './components/TrashToast'
 import { Trash } from './screens/Trash'
 import { ChatPage } from './screens/ChatPage'
 import { MemoriesPage } from './screens/MemoriesPage'
-import { DocPage, DocsPage } from './screens/Docs'
 import { DecisionsPage } from './screens/Decisions'
 import { TodosPage } from './screens/Todos'
 import { BootScreen, MacLaunch } from './components/BootScreen'
@@ -211,9 +210,6 @@ export function App() {
     : route === '/memories' ? <MemoriesPage go={go} />
     // fork: the person's to-dos (screens/Todos.tsx)
     : route === '/todos' ? <TodosPage go={go} />
-    // fork: notes (screens/Docs.tsx)
-    : route === '/docs' ? <DocsPage go={go} />
-    : route.startsWith('/doc/') ? <DocPage key={route} id={route.slice('/doc/'.length)} go={go} />
     // fork: the Decision log (screens/Decisions.tsx)
     : route === '/decisions' || route.startsWith('/decisions/') ? <DecisionsPage key={route} go={go} folderId={route.startsWith('/decisions/') ? route.slice('/decisions/'.length) : undefined} />
     : trash ? <Trash open={open} /> : folderScreen || <Home open={open} openSearch={openSearch} openFolder={(id) => go(`/folder/${id}`)} agendaJump={agendaJump} searching={searching} />

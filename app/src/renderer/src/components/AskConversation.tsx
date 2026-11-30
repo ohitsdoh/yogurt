@@ -2,7 +2,8 @@ import { InlineError } from './InlineError'
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Popover } from '@base-ui/react/popover'
-import { ArrowDown, ArrowUp, Check, Ellipsis, Maximize2, Square, X, Copy } from './Icons'
+import { ArrowDown, ArrowUp, Check, Ellipsis, Maximize2, Paperclip, Square, X, Copy } from './Icons'
+import { useFileUpload } from './FileUpload'
 import { EditQuestion } from './EditQuestion'
 import { attachContext, mentionAt, type ContextTarget } from '../../../shared/askContext'
 import type { AskStep, ConversationTurn, ConversationView, LibrarySource } from '../../../shared/types'
@@ -222,6 +223,12 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
     catch { setError(true) }
     finally { setChanging(false) }
   }
+  // fork: files attached here become notes of their own (components/FileUpload.tsx), and this conversation is about them
+  const files = useFileUpload({ onUploaded: r => {
+    if (!chat) return
+    const added = r.meetingIds.map((mid): ContextTarget => ({ kind: 'meeting', id: mid, title: '' }))
+    void context(attachContext(chat.firstChips === null ? chips : chat.draftChips, added)).then(() => input.current?.focus({ preventScroll: true })).catch(() => {})
+  } })
   const toggle = (c: ContextTarget) => { if (selector && inScope(c)) void remove([c]); else insert(c) }
   const restoreSelection = () => {
     input.current?.focus({ preventScroll: true })
@@ -333,7 +340,7 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
         <button className="workspace-button" data-testid="conversation-load-retry" onClick={() => retryRead.current()}>{t('Try again')}</button>
       </InlineError>}
       {error && <p data-testid={panel ? "chat-send-error" : "chat-page-error"} role="alert" className="chat-error">{t("Couldn't save your changes")}</p>}
-      <LoadingContent pending={!panel && loadingChat} onReady={() => { if (chat) input.current?.focus({ preventScroll: true }) }} testId={landing ? "chat-loading" : undefined}><form ref={composer} className="ask-box" data-busy={busy || undefined} data-testid={`${prefix}-box`} onSubmit={e => { e.preventDefault(); send(text) }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMention(undefined) }}>
+      <LoadingContent pending={!panel && loadingChat} onReady={() => { if (chat) input.current?.focus({ preventScroll: true }) }} testId={landing ? "chat-loading" : undefined}><form ref={composer} className="ask-box" data-busy={busy || undefined} data-drop-over={files.over || undefined} {...(busy ? {} : files.drop)} data-testid={`${prefix}-box`} onSubmit={e => { e.preventDefault(); send(text) }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setMention(undefined) }}>
         <div className="ask-field">
         <Tooltip.Root disabled={!recordingWait}>
           <Tooltip.Trigger render={<div />} delay={180} closeOnClick={false}>
@@ -378,6 +385,9 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
               </Popover.Positioner>
             </Popover.Portal>
           </Popover.Root>
+          {files.field}
+          <button type="button" className="ghost-btn ask-attach" data-testid="ask-attach" disabled={busy || files.uploading} onClick={files.pick}
+            aria-label="Attach files" title={files.uploading ? 'Uploading…' : 'Attach files: each becomes a note this conversation is about'}><Paperclip size={14} aria-hidden="true" /></button>
           <button type="button" data-testid={`${prefix}-claude`} className="ask-claude-switch" aria-pressed={claude}
             title={claude ? 'Answering with Claude Code: click for the local model' : 'Answering with the local model: click for Claude Code'}
             onClick={() => { pickClaude(!claude); input.current?.focus({ preventScroll: true }) }}>{claude ? 'Claude' : 'Local'}</button>

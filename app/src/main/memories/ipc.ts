@@ -10,9 +10,10 @@ export function hookMemoriesIpc(ipc: IpcMain, memories: Memories) {
   const id = (x: unknown) => Number.isInteger(x) ? x as number : undefined
   const view = (): MemoriesView => ({ facts: memories.facts(), pending: memories.pending(), relearning: memories.relearning() })
   ipc.handle('memories:get', () => view())
-  ipc.handle('memories:add', (_e, f: { kind?: unknown; subject?: unknown; text?: unknown }) => {
+  ipc.handle('memories:add', (_e, f: { kind?: unknown; subject?: unknown; text?: unknown; folderId?: unknown }) => {
     const t = text(f?.text)
-    if (t) memories.add({ kind: asKind(f.kind) ?? 'other', subject: text(f.subject, 200) ?? '', text: t })
+    // fork: added in a folder's overview, filed there
+    if (t) memories.add({ kind: asKind(f.kind) ?? 'other', subject: text(f.subject, 200) ?? '', text: t }, isId(f.folderId) ? f.folderId : undefined)
   })
   ipc.handle('memories:edit', (_e, factId: unknown, f: { kind?: unknown; subject?: unknown; text?: unknown }) => {
     const n = id(factId)
@@ -21,6 +22,9 @@ export function hookMemoriesIpc(ipc: IpcMain, memories: Memories) {
   ipc.handle('memories:remove', (_e, factId: unknown) => { const n = id(factId); if (n !== undefined) memories.remove(n) })
   // fork: a folder's overview (overview.ts)
   ipc.handle('memories:folder', (_e, folderId: unknown) => (isId(folderId) ? memories.overview(folderId) ?? null : null))
+  ipc.handle('memories:rewrite-summary', (_e, folderId: unknown) => { if (isId(folderId)) void memories.rewriteSummary(folderId) })
+  ipc.handle('memories:edit-summary', (_e, folderId: unknown, words: unknown) => { const t = clip(words, 2000); if (isId(folderId) && t !== undefined) memories.editSummary(folderId, t) })
+  ipc.handle('memories:folder-context', (_e, folderId: unknown, words: unknown) => { const t = clip(words, 2000); if (isId(folderId) && t !== undefined) void memories.setContext(folderId, t) })
   ipc.handle('memories:seen', (_e, folderId: unknown) => { if (isId(folderId)) memories.seen(folderId) })
   ipc.handle('memories:fresh', () => memories.fresh())
   ipc.handle('memories:decisions', () => memories.decisionLog())

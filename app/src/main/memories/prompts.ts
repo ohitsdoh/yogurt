@@ -15,7 +15,7 @@ const how = [
   'Write one fact per line, in this form:',
   'KIND | SUBJECT | FACT',
   `KIND is one of: ${KINDS.join(', ')} ("me" is the person themself). SUBJECT is a person's full name, a project's or company's name, or "me".`,
-  'Each FACT is one short sentence that makes sense on its own later, with names and dates written out (never "he", "this", "next week").',
+  'Each FACT is one short sentence that makes sense on its own later, with names and dates written out (never "he", "this", "next week"), and the thing itself named: which survey, study, client or product (never "a survey" or "the project" when the meeting says which).',
   'To correct or bring up to date something already known, write instead:',
   'UPDATE F12 | the fact as it is now',
   'When a new decision replaces an earlier one (a changed price, date, scope or plan), keep the old one as history by writing instead:',

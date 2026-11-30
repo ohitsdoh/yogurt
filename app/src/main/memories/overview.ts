@@ -1,4 +1,5 @@
 import { factDate, type Fact } from '../../shared/memories'
+import { CITE, uncited } from '../../shared/citations'
 import type { DecisionEntry, FolderIdea, FolderOverview } from '../../shared/overview'
 
 /**
@@ -26,6 +27,9 @@ const mentions = (f: Fact, words: string[]) => {
 export function folderFacts(facts: Fact[], folder: { id: string; name: string }, places: Places): Fact[] {
   const own = nameWords(folder.name)
   return facts.filter((f) => {
+    // added in a folder's overview: filed there, and nowhere else
+    const added = f.sources.filter((s) => s.type === 'folder')
+    if (added.length) return added.some((s) => s.id === folder.id)
     const homes = f.sources.flatMap((s) => (s.type === 'meeting' || s.type === 'note') && s.id ? [places.get(`${s.type}:${s.id}`) ?? []] : [])
     const here = homes.filter((h) => h.some((p) => p.id === folder.id))
     if (!here.length) {
@@ -83,7 +87,7 @@ export function decisionLog(facts: Fact[], folders: Array<{ id: string; name: st
 /** a folder a question names, for Ask: where it stands and the decisions that hold now */
 export function folderRecallText(name: string, summary: string | undefined, decisions: Fact[], day: (ms: number) => string): string {
   return [`About the folder "${name}" (it may be out of date: what the meetings say comes first):`,
-    ...(summary ? [`Where it stands: ${summary}`] : []),
+    ...(summary ? [`Where it stands: ${uncited(summary)}`] : []),
     ...(decisions.length ? ['Decisions that hold now:', ...decisions.slice(0, 10).map((f) => `- ${f.text} (${day(factDate(f))})`)] : [])].join('\n')
 }
 
@@ -94,14 +98,27 @@ export function namedFolders<T extends { name: string }>(question: string, folde
 }
 
 
-/** the prompt for a folder's "where it stands": a few plain sentences from what is known */
-export function folderSummaryPrompt(name: string, facts: Fact[], day: (ms: number) => string): string {
-  const line = (f: Fact) => `- [${f.supersededBy ? `${f.kind}, replaced later` : f.kind}] ${f.subject && f.kind !== 'me' ? `${f.subject}: ` : ''}${f.text} (${day(factDate(f))})`
-  return [
-    `These are facts from the person's meetings and notes about "${name}", newest first.`,
-    '<facts>', ...facts.slice(0, 60).map(line), '</facts>', '',
-    `In 2 or 3 short sentences, say where "${name}" stands now: what has been decided, what is next or open, and anything blocking it. Newer facts win over older ones that disagree. Plain sentences, no list, no heading, nothing made up. If the facts say too little, write one sentence about what is known.`,
-  ].join('\n')
+/** at most this many facts go into a summary's prompt, numbered [1]… so its sentences can say which they rest on */
+const SUMMARY_FACTS = 60
+
+/**
+ * The prompt for a folder's "where it stands": a few plain sentences from what is known, each marked with the facts it
+ * rests on. Given back with the facts as numbered (newest first), which citeSummary reads the marks against.
+ */
+export function folderSummaryPrompt(name: string, facts: Fact[], day: (ms: number) => string, context = ''): { prompt: string; given: Fact[] } {
+  const given = [...facts].sort((a, b) => factDate(b) - factDate(a)).slice(0, SUMMARY_FACTS)
+  const line = (f: Fact, i: number) => `[${i + 1}] (${f.supersededBy ? `${f.kind}, replaced later` : f.kind}) ${f.subject && f.kind !== 'me' ? `${f.subject}: ` : ''}${f.text} (${day(factDate(f))})`
+  return { given, prompt: [
+    `These are facts from the person's meetings and notes about "${name}", newest first, each with its number.`,
+    '<facts>', ...given.map(line), '</facts>', '',
+    // fork: the person's own background for the folder steers what matters and how things are named; it is not a fact to cite
+    ...(context ? [`What the person says about "${name}" (background to read the facts by, and what they care about most; not a fact, never cite it):`,
+      '<context>', context, '</context>', ''] : []),
+    `In 2 or 3 short sentences, say where "${name}" stands now: what has been decided, what is next or open, and anything blocking it. Newer facts win over older ones that disagree.`,
+    'Name things exactly as the facts do: which survey, study, client, product or person. Never write "a survey" or "the project" when a fact says which one; if no fact says which, say that it is not named.',
+    ...(context ? ['Use that background to choose what matters and to name things the way the person does, but say only what the facts support.'] : []),
+    'End each sentence with the numbers of the facts it rests on, like [2] or [3][7]. Plain sentences, no list, no heading, nothing made up. If the facts say too little, write one sentence about what is known.',
+  ].join('\n') }
 }
 
 /** a model's summary, tidied: one paragraph, no heading or quotes, not too long */
@@ -110,9 +127,26 @@ export function tidySummary(answer: string): string {
   return text.length > 700 ? `${text.slice(0, 699).replace(/\s+\S*$/, '')}…` : text
 }
 
+/** citations side by side ("[3][1]", "[2, 4] [5]"): one run, read as one */
+const CITE_RUN = new RegExp(`(?:\\s*${CITE.source})+`, 'g')
+
+/**
+ * A summary's [n] marks turned into the facts they name: each run of marks becomes one, renumbered 1, 2… in the order
+ * the facts first appear, with the fact ids behind them. A number naming no fact given is dropped, as is a repeat.
+ */
+export function citeSummary(text: string, given: Fact[]): { text: string; cites: number[] } {
+  const cites: number[] = []
+  const number = (id: number) => (cites.indexOf(id) + 1) || cites.push(id)
+  const out = text.replace(CITE_RUN, (run) => {
+    const ids = [...new Set([...run.matchAll(CITE)].flatMap((m) => m[1].split(',')).map((n) => given[Number(n) - 1]?.id).filter((id): id is number => id !== undefined))]
+    return ids.length ? `[${ids.map(number).join(', ')}]` : ''
+  })
+  return { text: out.trim(), cites }
+}
+
 /** a folder's overview, from its facts and what it holds */
-export function overviewOf(o: { folderId: string; facts: Fact[]; summary: { text: string; at: number } | null; writing: boolean; seenAt?: number | null; fresh?: number;
-  meetings: Array<{ id: string; title: string; at: number }>; notes: Array<{ id: string; title: string; at: number }>
+export function overviewOf(o: { folderId: string; facts: Fact[]; summary: FolderOverview['summary']; context?: string; writing: boolean; seenAt?: number | null; fresh?: number;
+  meetings: Array<{ id: string; title: string; at: number }>; notes?: Array<{ id: string; title: string; at: number }>
   /** fork: whether a subject is the person themself; their own commitments are their to-dos (todos/), so the overview keeps what others owe */
   mine?: (subject: string) => boolean }): FolderOverview {
   const newest = [...o.facts].sort((a, b) => factDate(b) - factDate(a))
@@ -132,9 +166,9 @@ export function overviewOf(o: { folderId: string; facts: Fact[]; summary: { text
   }
   const timeline = [
     ...o.meetings.map((m) => ({ type: 'meeting' as const, id: m.id, title: m.title, at: m.at })),
-    ...o.notes.map((n) => ({ type: 'note' as const, id: n.id, title: n.title, at: n.at })),
+    ...(o.notes ?? []).map((n) => ({ type: 'note' as const, id: n.id, title: n.title, at: n.at })),
     ...decisions.map((f) => ({ type: 'decision' as const, id: String(f.id), title: f.text, at: factDate(f) })),
   ].sort((a, b) => b.at - a.at).slice(0, 12)
-  return { folderId: o.folderId, summary: o.summary, writing: o.writing, facts: o.facts.length, seenAt: o.seenAt ?? null, fresh: o.fresh ?? 0, decisions: decisions.filter((f) => !f.supersededBy), replaced,
+  return { folderId: o.folderId, summary: o.summary, context: o.context ?? '', writing: o.writing, facts: o.facts.length, seenAt: o.seenAt ?? null, fresh: o.fresh ?? 0, decisions: decisions.filter((f) => !f.supersededBy), replaced,
     commitments: newest.filter((f) => f.kind === 'commitment' && !f.supersededBy && !(o.mine && (!f.subject.trim() || o.mine(f.subject)))), timeline }
 }
