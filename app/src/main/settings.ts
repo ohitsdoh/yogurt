@@ -56,6 +56,10 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   recordingsOffAt?: number
   /** the mic to record with (its Core Audio UID); Auto, the Mac's own input, when left out or not plugged in */
   mic?: string
+  /** fork: the daily recap (recap/): the work machine to read Claude Code sessions from (an ssh host) and the hour, local time; off when left out */
+  recap?: { host: string; hour: number }
+  /** fork: the last daily recap written: its day (2026-11-30), when, and its note */
+  recapLast?: { day: string; at: number; id?: string }
   /** Calendars excluded from Yogurt's agenda and meeting detection. Others stay visible. */
   hiddenCalendarIds?: string[]
   /** Hide events without a call link; off unless enabled. */

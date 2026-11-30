@@ -258,6 +258,15 @@ export type YogurtApi = {
     restore(id: number): Promise<boolean>
     onChange(cb: () => void): () => void
   }
+  /** fork: the daily recap, a note each morning of what the person did (main/recap/) */
+  recap: {
+    get(): Promise<import('./recap').RecapStatus>
+    /** host '' turns it off; hour 0 to 23; false when either isn't valid */
+    set(host: string, hour: number): Promise<boolean>
+    /** writes one now: its note, or what went wrong */
+    run(): Promise<{ id: string } | { error: string }>
+    onChange(cb: () => void): () => void
+  }
   /** fork: uploaded files, each a note of its own (main/files/) */
   files: {
     /** each file into a note of its own (in the folder when given); paths are found in preload */

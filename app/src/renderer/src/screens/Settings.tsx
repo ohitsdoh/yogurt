@@ -16,6 +16,7 @@ import { useScrollMemory } from '../useScrollMemory'
 import { appShortcuts } from '../components/Shortcuts'
 import { CalendarSettings } from '../components/CalendarSettings'
 import { PhoneSettings } from '../components/PhoneSettings'
+import { DailyRecap } from '../components/DailyRecap'
 import { supportedKinds, settingsPage } from '../../../shared/platform'
 import { Swap, SwapText } from '../components/Swap'
 import { earlierStep, type Earlier } from '../autoExportProgress'
@@ -268,6 +269,8 @@ export function Settings({ revision = 0, focus }: { revision?: number; focus?: s
           </div>
 
           <Backup onImported={() => { void window.yogurt.settings.get().then(setPrefs) }} />
+
+          <DailyRecap />
 
           <AiApps />
 

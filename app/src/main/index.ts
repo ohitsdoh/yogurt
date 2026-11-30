@@ -57,7 +57,7 @@ import { createSignals } from './detectSignals'
 import { createMicWatch, spawnMicWatch } from './micWatch'
 import { Watcher } from './watch'
 import { createPrompts } from './prompts'
-import { activeMeeting, bindMeetingApp, changeAttendee, getMeeting, initMeetings, onMeetingBound, onMeetingChange, onMeetingStart, onMeetingStop, onMeetingStopSaved, createFolderNote, publishMeetingChange, refreshEventSnapshots, linkEvent, unlinkEvent, prepareMeeting, startPreparedMeeting, resumeMeeting, pauseMeetingClock, renameMeeting, retryStopSave, setAttendees, startMeeting, stopMeeting, stopSavePending, withStopState } from './meeting'
+import { activeMeeting, bindMeetingApp, changeAttendee, getMeeting, initMeetings, onMeetingBound, onMeetingChange, onMeetingStart, onMeetingStop, onMeetingStopSaved, createFileNote, createFolderNote, publishMeetingChange, refreshEventSnapshots, linkEvent, unlinkEvent, prepareMeeting, startPreparedMeeting, resumeMeeting, pauseMeetingClock, renameMeeting, retryStopSave, setAttendees, startMeeting, stopMeeting, stopSavePending, withStopState } from './meeting'
 import { deleteMeeting } from './deleteMeeting'
 import { emptyTrash, moveToTrash, purgeTrash } from './trash'
 import { isId, text, rewriteNote } from './ipcArgs'
@@ -77,6 +77,7 @@ import { fileReader } from './files/reader'
 import { TodoStore } from './todos/store'
 import { hookTodos } from './todos'
 import { hookTodosIpc } from './todos/ipc'
+import { hookRecap } from './recap'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
 import { setJargon, setOwnerName } from './vocab'
@@ -826,6 +827,21 @@ app.whenReady().then(() => {
   const todos = hookTodos({ todos: todoStore, meeting: id => store.meeting(id), enhanced: id => store.notes(id).enhanced, names: () => [me(), macName()], changed: todosChanged })
   todos.start()
   hookTodosIpc(ipcMain, { todos: todoStore, changed: todosChanged })
+  // fork: the daily recap, each morning a note of what the person did, written by the claude on their work machine (recap/)
+  let recapNotice: Notification | undefined
+  const recap = hookRecap({ file: settingsFile, store, me, createNote: createFileNote, published: publishMeetingChange,
+    foldersChanged: () => foldersChanged(), changed: () => win?.webContents.send('recap:changed'),
+    notify: (title, body, id) => {
+      if (!Notification.isSupported()) return
+      // kept, so it isn't collected before it is clicked
+      recapNotice = new Notification({ title, body })
+      recapNotice.on('click', () => (id ? goTo(`/note/${id}`) : showMain()))
+      recapNotice.show()
+    } })
+  if (!isFake()) recap.start()
+  ipcMain.handle('recap:get', () => recap.status())
+  ipcMain.handle('recap:set', (_e, host: unknown, hour: unknown) => typeof host === 'string' && typeof hour === 'number' && recap.set(host, hour))
+  ipcMain.handle('recap:run', () => recap.run())
   indexerRef = indexer
   setup.onEmbedModel(() => void indexer.schedule())
   onMeetingStart(() => queue.recordingChanged())

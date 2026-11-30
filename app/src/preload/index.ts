@@ -184,6 +184,13 @@ const api: YogurtApi = {
     onChange: (cb) => { const on = () => cb(); ipcRenderer.on('todos:changed', on); return () => { ipcRenderer.removeListener('todos:changed', on) } },
   },
 
+  // fork: the daily recap (main/recap/)
+  recap: {
+    get: () => ipcRenderer.invoke('recap:get'),
+    set: (host, hour) => ipcRenderer.invoke('recap:set', host, hour),
+    run: () => ipcRenderer.invoke('recap:run'),
+    onChange: (cb) => { const on = () => cb(); ipcRenderer.on('recap:changed', on); return () => { ipcRenderer.removeListener('recap:changed', on) } },
+  },
   // fork: uploads (main/files/ipc.ts): a picked or dropped File has no path in the page, so it is found here
   files: {
     upload: (files, target) => ipcRenderer.invoke('files:upload', files.map((f) => webUtils.getPathForFile(f)).filter(Boolean), target),
