@@ -5,8 +5,8 @@ import { dayKey, recapDue, recapPrompt, recapSince, recapTitle, type RecapMeetin
 import { remoteSessions, remoteWrite, validHost } from './remote'
 
 /**
- * Fork addition: the daily recap. Each morning at the hour set (9 by default), once a day, Yogurt reads what the person
- * did since the last one: their meetings here, and their Claude Code sessions on their work machine (over ssh). The
+ * Fork addition: the daily recap. Each weekday morning at the hour set (9 by default), once a day, Yogurt reads what the
+ * person did since the last one (Monday's covers Friday and the weekend): their meetings here, and their Claude Code sessions on their work machine (over ssh). The
  * claude on that machine writes it up, and it becomes a note of its own in the Daily recap folder, with a notification
  * that opens it. A Mac asleep or with Yogurt closed at the hour gets it as soon as Yogurt is running again. A failed one
  * (the machine unreachable, say) is tried again every half hour, with one notice a day.
@@ -66,9 +66,9 @@ export function hookRecap(d: {
   }
 
   async function write(): Promise<{ id: string }> {
-    const { host, last } = config()
+    const { host, hour, last } = config()
     if (!host) throw new Error('No work machine is set')
-    const at = now(), since = recapSince(at, last?.at)
+    const at = now(), since = recapSince(at, last?.at, hour)
     console.info('RECAP', `writing from ${new Date(since).toISOString()} on ${host}`)
     const sessions = await remoteSessions(host, since)
     const meetings = meetingsSince(since, at)

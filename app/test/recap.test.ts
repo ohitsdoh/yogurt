@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayKey, MAX_SPAN, meetingsBlock, recapDue, recapPrompt, recapSince, recapTitle } from '../src/main/recap/prompt'
+import { dayKey, lastWorkdayAt, MAX_SPAN, meetingsBlock, recapDue, recapPrompt, recapSince, recapTitle } from '../src/main/recap/prompt'
 import { validHost } from '../src/main/recap/remote'
 import { COLLECT_PY } from '../src/main/recap/collect'
 
@@ -7,25 +7,34 @@ const at = (d: string) => new Date(d).getTime()
 const HOUR = 60 * 60_000
 
 describe('daily recap timing', () => {
-  it('is due once a day, from the hour on', () => {
-    expect(recapDue(at('2026-11-30T08:59:00'), 9, '2026-11-29')).toBe(false)
-    expect(recapDue(at('2026-11-30T09:00:00'), 9, '2026-11-29')).toBe(true)
+  it('is due once a weekday, from the hour on', () => {
+    expect(recapDue(at('2026-11-30T08:59:00'), 9, '2026-11-27')).toBe(false)
+    expect(recapDue(at('2026-11-30T09:00:00'), 9, '2026-11-27')).toBe(true)
     expect(recapDue(at('2026-11-30T16:30:00'), 9, undefined)).toBe(true)
     expect(recapDue(at('2026-11-30T16:30:00'), 9, '2026-11-30')).toBe(false)
+    // not on Saturday or Sunday: Monday's covers them
+    expect(recapDue(at('2026-11-28T10:00:00'), 9, '2026-11-27')).toBe(false)
+    expect(recapDue(at('2026-11-29T10:00:00'), 9, '2026-11-27')).toBe(false)
   })
 
   it('names the local day', () => {
     expect(dayKey(at('2026-03-04T23:59:00'))).toBe('2026-03-04')
   })
 
-  it('starts where the last one ended, a day back with none, never more than three days', () => {
-    const now = at('2026-11-30T09:00:00')
-    expect(recapSince(now, undefined)).toBe(now - 24 * HOUR)
-    // Monday's covers the weekend
-    expect(recapSince(now, at('2026-11-27T09:02:00'))).toBe(at('2026-11-27T09:02:00'))
-    expect(recapSince(now, at('2026-11-01T09:00:00'))).toBe(now - MAX_SPAN)
+  it('finds the workday before', () => {
+    expect(lastWorkdayAt(at('2026-11-30T09:14:00'), 9)).toBe(at('2026-11-27T09:00:00'))
+    expect(lastWorkdayAt(at('2026-12-01T09:14:00'), 9)).toBe(at('2026-11-30T09:00:00'))
+  })
+
+  it('starts where the last one ended, or the workday before with none, never more than four days back', () => {
+    const monday = at('2026-11-30T09:14:00'), tuesday = at('2026-12-01T09:00:00')
+    // the first one on a Monday covers Friday and the weekend
+    expect(recapSince(monday, undefined, 9)).toBe(at('2026-11-27T09:00:00'))
+    expect(recapSince(tuesday, undefined, 9)).toBe(at('2026-11-30T09:00:00'))
+    expect(recapSince(monday, at('2026-11-27T09:02:00'), 9)).toBe(at('2026-11-27T09:02:00'))
+    expect(recapSince(monday, at('2026-11-01T09:00:00'), 9)).toBe(monday - MAX_SPAN)
     // one written a minute ago still looks back an hour
-    expect(recapSince(now, now - 60_000)).toBe(now - HOUR)
+    expect(recapSince(monday, monday - 60_000, 9)).toBe(monday - HOUR)
   })
 
   it('titles the note by its day', () => {

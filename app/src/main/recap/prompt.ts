@@ -6,8 +6,8 @@
 export type RecapMeeting = { title: string; startedAt: number; endedAt: number | null; attendees: string[]; notes: string }
 
 const DAY = 24 * 60 * 60_000
-/** a recap never reaches back further than this, however long since the last one (a long weekend, a trip) */
-export const MAX_SPAN = 3 * DAY
+/** a recap never reaches back further than this, however long since the last one (a trip): a long weekend fits */
+export const MAX_SPAN = 4 * DAY
 /** each meeting's notes are cut to this, so a day of long meetings still fits beside the sessions */
 const NOTES_CHARS = 6_000
 
@@ -20,13 +20,25 @@ export const dayKey = (at: number): string => {
 /** today at the hour, local time */
 const todayAt = (now: number, hour: number) => { const d = new Date(now); d.setHours(hour, 0, 0, 0); return d.getTime() }
 
-/** whether today's recap should be written now: it is past the hour and today's isn't written yet */
-export const recapDue = (now: number, hour: number, lastDay: string | undefined): boolean =>
-  now >= todayAt(now, hour) && lastDay !== dayKey(now)
+const weekend = (at: number) => { const d = new Date(at).getDay(); return d === 0 || d === 6 }
 
-/** where this recap starts: where the last one ended (a Monday's covers the weekend), at most MAX_SPAN back, a day with none */
-export const recapSince = (now: number, lastAt: number | undefined): number =>
-  Math.max(now - MAX_SPAN, Math.min(lastAt ?? now - DAY, now - 60 * 60_000))
+/** whether today's recap should be written now: a weekday, past the hour, and today's isn't written yet */
+export const recapDue = (now: number, hour: number, lastDay: string | undefined): boolean =>
+  !weekend(now) && now >= todayAt(now, hour) && lastDay !== dayKey(now)
+
+/** the workday before today, at the hour: Friday's for a Monday */
+export const lastWorkdayAt = (now: number, hour: number): number => {
+  const d = new Date(todayAt(now, hour))
+  do d.setDate(d.getDate() - 1); while (d.getDay() === 0 || d.getDay() === 6)
+  return d.getTime()
+}
+
+/**
+ * where this recap starts: where the last one ended, or with none, the last workday at the hour (so a Monday's covers
+ * Friday and the weekend); at most MAX_SPAN back, at least an hour
+ */
+export const recapSince = (now: number, lastAt: number | undefined, hour: number): number =>
+  Math.max(now - MAX_SPAN, Math.min(lastAt ?? lastWorkdayAt(now, hour), now - 60 * 60_000))
 
 /** "Recap · Mon, Nov 30" */
 export const recapTitle = (now: number): string =>
